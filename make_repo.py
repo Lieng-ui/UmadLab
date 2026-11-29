@@ -29,7 +29,7 @@ PLUGIN = {
         " Spawns fake party members and bosses client-side so you can practice raid mechanics without a full party."
     ),
     "InternalName": "UmadLab",
-    "AssemblyVersion": "0.2.0.0",
+    "AssemblyVersion": "0.2.1.0",
     "RepoUrl": "https://github.com/Lieng-ui/UmadLab",
     "ApplicableVersion": "any",
     "Tags": ["umad", "ultimate", "practice", "simulator", "kefka"],
@@ -43,7 +43,7 @@ PLUGIN = {
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--base-url", required=True, help="https URL that serves the repo/ directory")
-    ap.add_argument("--zip", default=DEFAULT_ZIP, help="packaged plugin zip to publish as latest.zip")
+    ap.add_argument("--zip", required=True, help="packaged plugin zip to publish as latest.zip (must be explicit - the old DEFAULT_ZIP was a stale 0.1.0.0 package)")
     ap.add_argument("--min-dalamud", default="15.0.3.4")
     args = ap.parse_args()
 

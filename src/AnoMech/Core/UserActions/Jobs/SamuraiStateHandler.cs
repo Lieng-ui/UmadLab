@@ -47,24 +47,24 @@ internal sealed unsafe class SamuraiStateHandler : IUserActionHandler
             case 7485 when comboOk || viaMeikyo: jgm->Samurai.SenFlags |= SenFlags.Ka;    break;   // Oka (AoE)
             // Iaijutsu — arm the Kaeshi mirror and spend the Sen. The icon the client shows comes
             // from the "Kaeshi ready" status JobActionHandler applies per iaijutsu (3852 / 4216 /
-            // 4217 / 4218), not from this byte.
+            // 4217 / 4218), not from this byte. Clear any prior Tsubame-gaeshi ready status before
+            // JobActionHandler grants the new one.
             case 7489: jgm->Samurai.Kaeshi = KaeshiAction.Higanbana; jgm->Samurai.SenFlags = SenFlags.None; break;   // Higanbana
-            case 7488: jgm->Samurai.Kaeshi = KaeshiAction.Goken;     jgm->Samurai.SenFlags = SenFlags.None; break;   // Tenka Goken
-            case 7487: jgm->Samurai.Kaeshi = KaeshiAction.Setsugekka; jgm->Samurai.SenFlags = SenFlags.None; break;  // Midare Setsugekka
-            case 36965: jgm->Samurai.Kaeshi = KaeshiAction.Goken;     jgm->Samurai.SenFlags = SenFlags.None; break;  // Tendo Goken
-            case 36966: jgm->Samurai.Kaeshi = KaeshiAction.Setsugekka; jgm->Samurai.SenFlags = SenFlags.None; break; // Tendo Setsugekka
+            case 7488: ClearTsubameReady(player); jgm->Samurai.Kaeshi = KaeshiAction.Goken;      jgm->Samurai.SenFlags = SenFlags.None; break; // Tenka Goken
+            case 7487: ClearTsubameReady(player); jgm->Samurai.Kaeshi = KaeshiAction.Setsugekka; jgm->Samurai.SenFlags = SenFlags.None; break; // Midare Setsugekka
+            case 36965: ClearTsubameReady(player); jgm->Samurai.Kaeshi = KaeshiAction.Goken;      jgm->Samurai.SenFlags = SenFlags.None; break; // Tendo Goken
+            case 36966: ClearTsubameReady(player); jgm->Samurai.Kaeshi = KaeshiAction.Setsugekka; jgm->Samurai.SenFlags = SenFlags.None; break; // Tendo Setsugekka
             case 25781: jgm->Samurai.Kaeshi = KaeshiAction.Namikiri; break;   // Ogi Namikiri (no Sen)
             case 7495: jgm->Samurai.SenFlags = SenFlags.None; break;          // Hagakure (converts Sen → Kenki)
-            // Kaeshi mirrors consume the armed Kaeshi:
-            case 16484 or 16485 or 16486 or 25782 or 36967 or 36968:
+            // Kaeshi: Namikiri is independent of Tsubame-gaeshi ready statuses (3852 / 4216 / 4217 / 4218).
+            case 25782:
                 jgm->Samurai.Kaeshi = default;
-                if (player is { } pl)
-                {
-                    pl.RemoveStatus(3852);   // Kaeshi: Goken ready
-                    pl.RemoveStatus(4216);   // Kaeshi: Setsugekka ready
-                    pl.RemoveStatus(4217);   // Tendo Kaeshi: Goken ready
-                    pl.RemoveStatus(4218);   // Tendo Kaeshi: Setsugekka ready
-                }
+                break;
+            // Tsubame-gaeshi mirrors consume the Tsubame-gaeshi ready status without clearing Kaeshi: Namikiri.
+            case 16484 or 16485 or 16486 or 36967 or 36968:
+                if (jgm->Samurai.Kaeshi != KaeshiAction.Namikiri)
+                    jgm->Samurai.Kaeshi = default;
+                ClearTsubameReady(player);
                 break;
         }
 
@@ -103,6 +103,15 @@ internal sealed unsafe class SamuraiStateHandler : IUserActionHandler
     }
 
     private static int meikyoCalls;
+
+    private static void ClearTsubameReady(AnoMech.Core.SimObjects.SimPlayer? player)
+    {
+        if (player is not { } pl) return;
+        pl.RemoveStatus(3852);   // Kaeshi: Goken ready
+        pl.RemoveStatus(4216);   // Kaeshi: Setsugekka ready
+        pl.RemoveStatus(4217);   // Tendo Kaeshi: Goken ready
+        pl.RemoveStatus(4218);   // Tendo Kaeshi: Setsugekka ready
+    }
 
     private static int GetLocalStatusParam(uint statusId)
     {

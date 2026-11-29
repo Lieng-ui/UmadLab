@@ -29,6 +29,9 @@ internal sealed unsafe class TimedGaugeHandler : IUserActionHandler
     public void OnAction(ActionType actionType, uint actionId, ulong targetId)
         => Jobs.SamuraiMeditateTick.OnAction(actionType, actionId);
 
+    public void OnCastStart(ActionType actionType, uint actionId)
+        => Jobs.SamuraiMeditateTick.OnCastStart(actionType, actionId);
+
     public void OnScenarioStart() => Jobs.SamuraiMeditateTick.Reset();
 
     public void OnTick(float deltaSeconds)
