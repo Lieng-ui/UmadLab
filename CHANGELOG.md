@@ -1,6 +1,6 @@
 # 更新日志
 
-用户可见的变更记录。每个版本对应一个 GitHub tag（`vX.Y.Z.W`），标签页：
+对应一个 GitHub tag（`vX.Y.Z.W`），标签页：
 <https://github.com/Lieng-ui/UmadLab/tags>
 
 ---
