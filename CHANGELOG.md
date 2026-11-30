@@ -21,7 +21,7 @@
 
 ## 0.2.0.0 — 2026-11-28
 
-- 新增 **Triggernometry（宝宝椅）Endpoint 桥接**
+- 新增 **Triggernometry Endpoint 桥接**
 - 主界面显示桥接状态灯
 - 设置页可改端点地址
 - P1–P5 宝宝椅兼容修复
