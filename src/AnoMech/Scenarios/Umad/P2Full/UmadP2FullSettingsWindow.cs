@@ -9,7 +9,7 @@ public sealed class UmadP2FullSettingsWindow
     public void Draw()
     {
         var cd = Overrides.CountdownSeconds;
-        if (ImGui.SliderFloat("开怪倒数 (秒)##p2full_cd", ref cd, 0f, 15f, "%.0f s"))
+        if (ImGui.SliderFloat("开怪倒数 (s)##p2full_cd", ref cd, 0f, 15f, "%.0f s"))
             Overrides.CountdownSeconds = cd;
     }
 }

@@ -11,6 +11,8 @@ public interface ILocalPlayerInput : IDisposable
     event Action<ActionType, uint, ulong>? ActionExecuted;
 
     bool MovementInputActive { get; }
+    // World position passed to the most recent ground-targeted action (UseActionLocation), or null.
+    System.Numerics.Vector3? LastActionLocation => null;
     bool IsJumping { get; }
     bool IsAutoAttacking { get; }
 

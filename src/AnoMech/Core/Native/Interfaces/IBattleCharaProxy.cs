@@ -95,6 +95,8 @@ public interface IBattleCharaProxy
     // level and maxima go out as the character has them. shield (0-100, % of max HP) is the gold
     // overlay on the HP bar, target bar and nameplate.
     void ReceiveStatusList(IReadOnlyList<StatusSlot> statuses, uint health, uint mana, byte shield);
+    void SetVitals(uint health, uint maxHealth) { }
+    void SetMana(uint mana, uint maxMana) { }
 
     // ── Effects ──────────────────────────────────────────────────────────────
 

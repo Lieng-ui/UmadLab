@@ -172,6 +172,13 @@ internal static unsafe class JobActions
         Max = 3,
     };
 
+    private static readonly ResourceGauge SchFairyGauge = new()
+    {
+        Read = jgm => jgm->Scholar.FairyGauge,
+        Write = (jgm, v) => jgm->Scholar.FairyGauge = (byte)v,
+        Max = 100,
+    };
+
     private static readonly ResourceGauge VprRattlingCoil = new()
     {
         Read = jgm => jgm->Viper.RattlingCoilStacks,
@@ -461,12 +468,23 @@ internal static unsafe class JobActions
         [7530] = [Gauge(RdmManaStacks, 1)], [37002] = [Combo(Gauge(RdmManaStacks, 1))], [37003] = [Combo(Gauge(RdmManaStacks, 1))], // Enchanted Moulinet/Deux/Trois
         // TODO: unbalanced mana
 
-        // SCH — Aetherflow only; the fairy gauge fills passively (not modelled)
-        [166]  = [Gauge(SchAetherflow, 3)],   // Aetherflow
-        [3587] = [Gauge(SchAetherflow, 3)],   // Dissipation
-        [7436]  = [Status(3882, 30f)],        // Chain Stratagem → Impact Imminent
-        [16542] = [Status(1896, 15f)],        // Recitation
-        [37014] = [Status(3884, 20f), Status(4327, 20f)],   // Seraphism → self-status (Manifestation/Accession/Seraphic Halo swaps)
+        // SCH — Aetherflow, Fairy Gauge (+10 per Aetherflow spend), shields & party mitigations
+        [166]   = [Gauge(SchAetherflow, 3)],                                     // Aetherflow
+        [17864] = [EnemyStatus(179, 30f)],                                       // Bio
+        [17865] = [EnemyStatus(189, 30f)],                                       // Bio II
+        [16540] = [EnemyStatus(1895, 30f)],                                      // Biolysis
+        [167]   = [Gauge(SchFairyGauge, 10)],                                    // Energy Drain
+        [188]   = [Gauge(SchFairyGauge, 10), Status(1944, 15f)],                      // Sacred Soil (15s dome status; 299 aura handled dynamically on enter/leave)
+        [189]   = [Gauge(SchFairyGauge, 10)],                                    // Lustrate
+        [3583]  = [Gauge(SchFairyGauge, 10)],                                    // Indomitability
+        [7434]  = [Gauge(SchFairyGauge, 10), TargetStatus(1220, 45f)],           // Excogitation
+        [3586]  = [Status(792, 15f)], [37037] = [Status(792, 15f)],              // Emergency Tactics
+        [3587]  = [Gauge(SchAetherflow, 3), Status(791, 30f)],                   // Dissipation (+3 Aetherflow + 30s status)
+        [7436]  = [Status(3882, 30f)],                                           // Chain Stratagem → Impact Imminent
+        [16542] = [Status(1896, 15f)],                                           // Recitation
+        [25867] = [TargetStatus(2710, 10f)],                                     // Protraction (+10% MaxHP)
+        [25868] = [TargetStatus(2712, 10f), TargetStatus(2711, 20f)],            // Expedient (Expedience + Desperate Measures)
+        [37014] = [Status(3884, 20f), Status(4327, 20f)],                        // Seraphism → self-status (Manifestation/Accession/Seraphic Halo swaps)
 
         // VPR
         [34620] = [Gauge(VprRattlingCoil, 1)],      // Vicewinder
@@ -495,6 +513,9 @@ internal static unsafe class JobActions
         [136]   = [Status(157, 15f), Status(3879, 30f, 3)],   // Presence of Mind → self-haste + Sacred Sight (3 stk)
         [16536] = [Status(3881, 30f)],   // Temperance → Divine Grace (enables Divine Caress)
         [120]   = [Random(0.15f, Status(155, 15f))],   // Cure → Freecure (15%)
+        [121]   = [EnemyStatus(143, 18f)],             // Aero
+        [132]   = [EnemyStatus(144, 18f)],             // Aero II
+        [16532] = [EnemyStatus(1871, 30f)],            // Dia
 
         // DNC — Feathers only (50% procs); Esprit is buff-gated, not modelled
         // Esprit +5 per own damage GCD (base Esprit-trait rate; dance-partner contribution not modelled), +50 from Tillana.
@@ -590,6 +611,9 @@ internal static unsafe class JobActions
         [3581]  = [Status(3228, 15f)],                     // Dreadwyrm Trance
 
         // AST
+        [3599]  = [EnemyStatus(838, 30f)],                  // Combust
+        [3608]  = [EnemyStatus(843, 30f)],                  // Combust II
+        [16554] = [EnemyStatus(1881, 30f)],                 // Combust III
         [16552] = [Status(1878, 20f), Status(3893, 30f)],  // Divination + Divining
         [3606]  = [Status(841, 15f)],                      // Lightspeed
         [16559] = [Status(3895, 30f)],   // Neutral Sect → Suntouched (enables Sun Sign)
@@ -611,16 +635,26 @@ internal static unsafe class JobActions
         [34685] = [Status(3686, 10f)],                      // Tempera Coat → self-status (enables Tempera Grassa)
 
         // SGE
-        [24290] = [Status(2606, 0f), Gauge(SgeEukrasia, 1)], // Eukrasia (toggle, no-expiry)
-        [24291] = [Gauge(SgeEukrasia, -1)],               // Eukrasian Diagnosis
-        [24292] = [Gauge(SgeEukrasia, -1)],               // Eukrasian Prognosis
-        [24293] = [Gauge(SgeEukrasia, -1)],               // Eukrasian Dosis
-        [24308] = [Gauge(SgeEukrasia, -1)],               // Eukrasian Dosis II
-        [24314] = [Gauge(SgeEukrasia, -1)],               // Eukrasian Dosis III
-        [37032] = [Gauge(SgeEukrasia, -1)],               // Eukrasian Dyskrasia
-        [37034] = [Gauge(SgeEukrasia, -1)],               // Eukrasian Prognosis II
-        [37035] = [Status(3898, 20f), Status(3899, 20f)], // Philosophia + Eudaimonia
-        [24309] = [Gauge(SgeAddersgall, 1)],              // Rhizomata → +1 Addersgall (passive fill in TimedGauges)
+        [24288] = [TargetStatus(2620, 15f)],                                     // Physis
+        [24290] = [Status(2606, 0f), Gauge(SgeEukrasia, 1)],                     // Eukrasia (toggle, no-expiry)
+        [24291] = [Gauge(SgeEukrasia, -1), TargetStatus(2607, 30f)],             // Eukrasian Diagnosis (shield)
+        [24292] = [Gauge(SgeEukrasia, -1), TargetStatus(2609, 30f)],             // Eukrasian Prognosis (shield)
+        [24293] = [Gauge(SgeEukrasia, -1), EnemyStatus(2614, 30f)],              // Eukrasian Dosis
+        [24294] = [Status(2610, 15f, 4)],                                        // Soteria (4 stacks)
+        [24298] = [TargetStatus(2618, 15f), TargetStatus(2938, 15f)],            // Kerachole (10% mit + HoT)
+        [24300] = [Status(2611, 30f)],                                           // Zoe
+        [24302] = [TargetStatus(2620, 15f), TargetStatus(2621, 15f)],            // Physis II
+        [24303] = [TargetStatus(2619, 15f)],                                     // Taurochole (10% mit)
+        [24305] = [TargetStatus(2612, 15f), TargetStatus(2642, 15f, 5)],         // Haima (shield + 5 stacks)
+        [24308] = [Gauge(SgeEukrasia, -1), EnemyStatus(2615, 30f)],              // Eukrasian Dosis II
+        [24309] = [Gauge(SgeAddersgall, 1)],                                     // Rhizomata → +1 Addersgall (passive fill in TimedGauges)
+        [24310] = [TargetStatus(3003, 20f), TargetStatus(3365, 30f)],            // Holos (10% mit + shield)
+        [24311] = [TargetStatus(2613, 15f), TargetStatus(2643, 15f, 5)],         // Panhaima (party shield + 5 stacks)
+        [24314] = [Gauge(SgeEukrasia, -1), EnemyStatus(2616, 30f)],              // Eukrasian Dosis III
+        [24317] = [TargetStatus(2622, 10f)],                                     // Krasis
+        [37032] = [Gauge(SgeEukrasia, -1), EnemyStatus(3897, 30f)],              // Eukrasian Dyskrasia
+        [37034] = [Gauge(SgeEukrasia, -1), TargetStatus(2609, 30f)],             // Eukrasian Prognosis II (shield)
+        [37035] = [Status(3898, 20f), Status(3899, 20f)],                        // Philosophia + Eudaimonia
     };
 
     // What one landed auto-attack swing does, per job.
@@ -634,6 +668,7 @@ internal static unsafe class JobActions
     private static readonly Dictionary<JobId, IActionEffect[]> StartingResources = new()
     {
         [JobId.Paladin] = [SetGauge(PldOath, 100)],
+        [JobId.Sage] = [SetGauge(SgeAddersgall, 3), SetGauge(SgeAddersting, 3)],
     };
 
     // status → predicates that clear it. OR-semantics: any match removes the status. The
@@ -707,8 +742,10 @@ internal static unsafe class JobActions
         [3881] = [ActionId(37011)],   // Divine Grace: consumed by Divine Caress
         [155]  = [ActionId(135)],     // Freecure: consumed by Cure II
 
-        [3882] = [ActionId(37012)], [1896] = [ActionId(185), ActionId(37013), ActionId(3583), ActionId(7434), ActionId(37015), ActionId(37016)],
+        [3882] = [ActionId(37012)], [1896] = [ActionId(185), ActionId(186), ActionId(37013), ActionId(3583), ActionId(7434), ActionId(37015), ActionId(37016)],
+        [792]  = [ActionId(185), ActionId(186), ActionId(37013), ActionId(37015), ActionId(37016)],   // Emergency Tactics
         [2606] = [ActionId(24291), ActionId(24292), ActionId(24293), ActionId(24308), ActionId(24314), ActionId(37032), ActionId(37034)],
+        [2611] = [ActionId(24284), ActionId(24286), ActionId(24291), ActionId(24292), ActionId(37034), ActionId(24318)], // Zoe
         // VPR
         [3772] = [ActionId(34607), ActionId(34615)], [3672] = [ActionId(34606), ActionId(34614)],
         [3645] = [ActionId(34610)], [3646] = [ActionId(34611)], [3647] = [ActionId(34612)], [3648] = [ActionId(34613)],
@@ -800,6 +837,8 @@ internal static unsafe class JobActions
     private static readonly Dictionary<uint, ushort> FreeUnder = new()
     {
         [34626] = 3671,   // Reawaken under Ready to Reawaken
+        [3583]  = 1896,   // Indomitability free under Recitation
+        [7434]  = 1896,   // Excogitation free under Recitation
         // Enchanted melee under Magicked Swordplay, which spends a stack instead of the mana:
         [7527] = 3875, [7528] = 3875, [7529] = 3875, [45960] = 3875, [45961] = 3875, [45962] = 3875,
         [7530] = 3875, [37002] = 3875, [37003] = 3875,

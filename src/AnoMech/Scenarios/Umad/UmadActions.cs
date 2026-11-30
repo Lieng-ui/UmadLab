@@ -235,8 +235,9 @@ public static class UmadActions
     public static readonly EnemyAction TsunamiCrystal = new(UmadConstants.ActionId.TsunamiCrystal)
     {
         Cast = new() { AnimationLock = 1.1f, FaceTarget = false },
-        Effects = [Damage(MagicVulns), ApplyStatus(UmadConstants.StatusId.MagicVulnerabilityUp, 3.96f)],
+        Effects = [Damage(MagicVulns), OnOthers(Damage(Lethal)), ApplyStatus(UmadConstants.StatusId.MagicVulnerabilityUp, 3.96f)],
         Timing = new() { DamageDelay = 0.60f },
+        DeathExplanation = "clipped by Tsunami Crystal",
     };
 
     public static readonly EnemyAction ChaoticTsunami = new(UmadConstants.ActionId.ChaoticTsunami)

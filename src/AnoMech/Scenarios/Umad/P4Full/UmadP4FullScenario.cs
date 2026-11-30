@@ -146,14 +146,22 @@ public sealed class UmadP4FullScenario : IScenario
 
         AtKs(74.37f, () => kefka?.AddStatus(StatusId.ThunderCharged));
         AtKs(74.37f, () => kefka?.AttachLockonVfx(ks.Mystery[3].Lightning.Lockon));
-        AtKs(74.45f, () => kefka?.Cast(ActionId.ThrummingThunderIII_Cast, animationLock: 3.1f));
+        AtKs(74.45f, () =>
+        {
+            kefka?.Cast(ActionId.ThrummingThunderIII_Cast, animationLock: 3.1f);
+            PrintDaohuoManaChargeThunder();
+        });
         AtKs(81.24f, () => kefka?.Cast(UmadActions.AutoAttack, party.Get(PartyRole.MainTank)));
         AtKs(84.28f, () => kefka?.Cast(UmadActions.AutoAttack, party.Get(PartyRole.MainTank)));
         AtKs(84.60f, () => kefka?.Cast(UmadActions.UltimaUpsurge));
 
         AtKs(92.33f, () => kefka?.AddStatus(StatusId.BlizzardCharged));
         AtKs(92.33f, () => kefka?.AttachLockonVfx(ks.Mystery[3].Blizzard.Lockon));
-        AtKs(92.41f, () => kefka?.Cast(ActionId.BlizzardIIIBlowout_Cast, animationLock: 3.1f));
+        AtKs(92.41f, () =>
+        {
+            kefka?.Cast(ActionId.BlizzardIIIBlowout_Cast, animationLock: 3.1f);
+            PrintDaohuoManaChargeBlizzard();
+        });
         AtKs(98.13f, () => kefka?.RemoveStatus(StatusId.ManaCharge));
 
         AtKs(100.41f, () => kefka?.Cast(UmadActions.AutoAttack, party.Get(PartyRole.MainTank)));
@@ -342,13 +350,19 @@ public sealed class UmadP4FullScenario : IScenario
             ks.Wave1.ForEach((i, c) => c.AddStatus(debuffs[i % 4], durationW1[i % 4]));
             ks.Wave1.Get(0)?.AddStatus(StatusId.CursedShriek, 60f);
             ks.Wave1.Get(4)?.AddStatus(StatusId.CursedShriek, 60f);
-            PrintWaveElemCheatSheet("大十字1", ks.Wave1, ks.Wave1True, durationW1, compact: true);
+            if (IsDaohuoTableMode)
+                PrintDaohuoWave(waveNumber: 1, isTrue: ks.Wave1True, isShortBuff: ks.Wave1First);
+            else
+                PrintWaveElemCheatSheet("大十字1", ks.Wave1, ks.Wave1True, durationW1, compact: true);
         });
 
         AtKs(27.28f, () =>
         {
             party.ForEachActive(c => c.AddStatus(ks.ChaosMysteries[0].Cast.Status, ks.ChaosMysteries[0].Cast.DurationFirst));
-            PrintChaosCheatSheet(ks.ChaosMysteries[0]);
+            if (IsDaohuoTableMode)
+                PrintDaohuoChaos(ks.ChaosMysteries[0]);
+            else
+                PrintChaosCheatSheet(ks.ChaosMysteries[0]);
         });
 
         var d2 = ks.Wave1First ? 61f : 36f;
@@ -358,13 +372,19 @@ public sealed class UmadP4FullScenario : IScenario
             ks.Wave2.ForEach((i, c) => c.AddStatus(debuffs[i % 4], durationW2[i % 4]));
             ks.Wave2.Get(0)?.AddStatus(StatusId.CursedShriek, 69f);
             ks.Wave2.Get(4)?.AddStatus(StatusId.CursedShriek, 69f);
-            PrintWaveElemCheatSheet("大十字2", ks.Wave2, ks.Wave2True, durationW2, compact: true);
+            if (IsDaohuoTableMode)
+                PrintDaohuoWave(waveNumber: 2, isTrue: ks.Wave2True, isShortBuff: !ks.Wave1First);
+            else
+                PrintWaveElemCheatSheet("大十字2", ks.Wave2, ks.Wave2True, durationW2, compact: true);
         });
 
         AtKs(40.99f, () =>
         {
             party.ForEachActive(c => c.AddStatus(ks.ChaosMysteries[1].Cast.Status, ks.ChaosMysteries[1].Cast.DurationSecond));
-            PrintChaosCheatSheet(ks.ChaosMysteries[1]);
+            if (IsDaohuoTableMode)
+                PrintDaohuoChaos(ks.ChaosMysteries[1]);
+            else
+                PrintChaosCheatSheet(ks.ChaosMysteries[1]);
         });
 
         ushort[] debuffsW3 = [StatusId.BeyondDeath, StatusId.AllaganField];
@@ -378,6 +398,68 @@ public sealed class UmadP4FullScenario : IScenario
         AtKs(85.50f, () => PrintRoundCheatSheet(round: 2));
         AtKs(66.64f, () => party.ForEachActive(c => c.RemoveStatus(StatusId.WhiteWound)));
         AtKs(66.64f, () => party.ForEachActive(c => c.RemoveStatus(StatusId.BlackWound)));
+    }
+
+    private bool IsDaohuoTableMode => state.CheatSheetMode == P4CheatSheetMode.DaohuoTableMacro;
+
+    private void PrintDaohuoWave(int waveNumber, bool isTrue, bool isShortBuff)
+    {
+        if (!state.EnableCheatSheet) return;
+        if (waveNumber == 1)
+        {
+            Plugin.ChatGui?.Print("紫同黄异");
+            Plugin.ChatGui?.Print("动前静后");
+            Plugin.ChatGui?.Print("━━━━━-1━━-2━━-3━━4━━-5━━6━━");
+            Plugin.ChatGui?.Print(isTrue
+                ? "第一轮真 | 眼静 | 背对 | 　　 | 闲静 | 　　 |"
+                : "第一轮假 | 眼动 | 面对 | 　　 | 闲动 | 　　 |");
+        }
+        else
+        {
+            Plugin.ChatGui?.Print(isTrue
+                ? "第二轮真 | 闲静 | 　　 | 　　 | 眼静 | 背对 |"
+                : "第二轮假 | 闲动 | 　　 | 　　 | 眼动 | 面对 |");
+        }
+
+        var elemOut = isTrue ? "雷出" : "水出";
+        Plugin.ChatGui?.Print(isShortBuff
+            ? $"　　　　 | {elemOut} | 　　 | 　　 | 　　 | 　　 |"
+            : $"　　　　 | 　　 | 　　 | 　　 | {elemOut} | 　　 |");
+    }
+
+    private void PrintDaohuoChaos(ChaosMystery mystery)
+    {
+        if (!state.EnableCheatSheet) return;
+        if (mystery.Cast == ChaosCast.Inferno)
+        {
+            Plugin.ChatGui?.Print(mystery.IsTrue
+                ? "　　　　 | 　　 | 　　 | 钢铁 | 　　 | 　　 |"
+                : "　　　　 | 　　 | 　　 | 月环 | 　　 | 　　 |");
+        }
+        else
+        {
+            Plugin.ChatGui?.Print(mystery.IsTrue
+                ? "　　　　 | 　　 | 　　 | 　　 | 　　 | 　　 | 内"
+                : "　　　　 | 　　 | 　　 | 　　 | 　　 | 　　 | 外");
+        }
+    }
+
+    private void PrintDaohuoManaChargeThunder()
+    {
+        if (!state.EnableCheatSheet || !IsDaohuoTableMode) return;
+        var isTrue = ks.Mystery[3].Lightning == KefkaCast.LightningReal;
+        Plugin.ChatGui?.Print(isTrue
+            ? "━━━━ | 真真 | 假真 | 真假 | 假假 | ━━"
+            : "━━━━ | 假真 | 真真 | 假假 | 真假 | ━━");
+    }
+
+    private void PrintDaohuoManaChargeBlizzard()
+    {
+        if (!state.EnableCheatSheet || !IsDaohuoTableMode) return;
+        var isTrue = ks.Mystery[3].Blizzard == KefkaCast.BlizzardReal;
+        Plugin.ChatGui?.Print(isTrue
+            ? "━━━━ | 不吃 | 吃雷 | 吃冰 | 都吃 | ━━"
+            : "━━━━ | 吃冰 | 都吃 | 不吃 | 吃雷 | ━━");
     }
 
     private void PrintWaveElemCheatSheet(string tag, RoleList wave, bool isTrue, float[] durations, bool compact = false)
@@ -415,7 +497,7 @@ public sealed class UmadP4FullScenario : IScenario
 
     private void PrintWave3CheatSheet()
     {
-        if (!state.EnableCheatSheet) return;
+        if (!state.EnableCheatSheet || IsDaohuoTableMode) return;
         var idx = Array.IndexOf(ks.Wave3.List, party.PlayerRole);
         if (idx < 0) return;
         var goLeftFacingBoss = (idx % 2 == 0) ^ ks.Wounds[idx] ^ (ks.Antilights[0].Antilight == Antilight.White);
@@ -424,7 +506,7 @@ public sealed class UmadP4FullScenario : IScenario
 
     private void PrintRoundCheatSheet(int round)
     {
-        if (!state.EnableCheatSheet) return;
+        if (!state.EnableCheatSheet || IsDaohuoTableMode) return;
         var role = party.PlayerRole;
         var w1 = Array.IndexOf(ks.Wave1.List, role) % 4;
         var w2 = Array.IndexOf(ks.Wave2.List, role) % 4;
@@ -466,7 +548,7 @@ public sealed class UmadP4FullScenario : IScenario
 
     private void PrintManaReleaseCheatSheet()
     {
-        if (!state.EnableCheatSheet) return;
+        if (!state.EnableCheatSheet || IsDaohuoTableMode) return;
         var m = ks.Mystery[4];
         var coneSafe = m.Blizzard == KefkaCast.BlizzardFake;
         var lineSafe = m.Lightning == KefkaCast.LightningFake;

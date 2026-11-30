@@ -7,6 +7,7 @@ using AnoMech.Core.Game;
 using AnoMech.Core.Game.Party;
 using AnoMech.Core.Native.Implementations;
 using AnoMech.Scenarios;
+using AnoMech.Scenarios.Umad.P4Full;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Windowing;
 using FFXIVClientStructs.FFXIV.Client.Game;
@@ -74,6 +75,7 @@ public sealed class UmadEncounterChain : IDisposable
     public int SelectedWaymark { get; set; } = ResolveDefaultBigBoxWaymarkIndex();
     public bool EnableP3CheatSheet { get; set; } = true;
     public bool EnableP4CheatSheet { get; set; } = true;
+    public P4CheatSheetMode P4CheatSheetMode { get; set; } = P4CheatSheetMode.SelfSolution;
     public float P3ChaosKillDelayAfterBigBangSec { get; set; } = 12.5f;
     public float P3ExdeathKillDelayAfterChaosSec { get; set; } = 6.0f;
     public float P5ClearTimeSec { get; set; } = 205.0f;
@@ -449,6 +451,7 @@ public sealed class UmadEncounterChain : IDisposable
             else if (stageIndex == 3)
             {
                 SetPropertyIfWritable(ov, "EnableCheatSheet", EnableP4CheatSheet);
+                SetPropertyIfWritable(ov, "CheatSheetMode", P4CheatSheetMode);
             }
             else if (stageIndex == 4)
             {
@@ -585,6 +588,18 @@ public sealed class UmadEncounterChainWindow : Window, IDisposable
         if (ImGui.Checkbox("开启 P4 小抄##chain_p4_cheat", ref p4Cheat))
             chain.EnableP4CheatSheet = p4Cheat;
 
+        if (chain.EnableP4CheatSheet)
+        {
+            ImGui.TextUnformatted("P4 小抄模式");
+            ImGui.SameLine(labelColWidth);
+            var mode = chain.P4CheatSheetMode;
+            if (ImGui.RadioButton("打印自身解法##chain_p4_cs_self", mode == P4CheatSheetMode.SelfSolution))
+                chain.P4CheatSheetMode = P4CheatSheetMode.SelfSolution;
+            ImGui.SameLine();
+            if (ImGui.RadioButton("打印盗火1摇8表格宏##chain_p4_cs_daohuo", mode == P4CheatSheetMode.DaohuoTableMacro))
+                chain.P4CheatSheetMode = P4CheatSheetMode.DaohuoTableMacro;
+        }
+
         var chaosDelay = chain.P3ChaosKillDelayAfterBigBangSec;
         ImGui.TextUnformatted("顶起后卡奥斯击杀");
         ImGui.SameLine(labelColWidth);
@@ -603,7 +618,7 @@ public sealed class UmadEncounterChainWindow : Window, IDisposable
         ImGui.TextUnformatted("P5 结束时间");
         ImGui.SameLine(labelColWidth);
         ImGui.SetNextItemWidth(180f);
-        if (ImGui.SliderFloat("##umad_p5_clear", ref p5Clear, 160f, 220f, "%.1f 秒"))
+        if (ImGui.SliderFloat("##umad_p5_clear", ref p5Clear, 160f, 220f, "%.1f s"))
             chain.P5ClearTimeSec = p5Clear;
 
         ImGui.Spacing();

@@ -416,6 +416,64 @@ internal sealed unsafe class BattleCharaProxy : IBattleCharaProxy
         PacketDispatcherPointers.HandleStatusEffectListDoublePacket(((GameObject*)obj)->EntityId, &packet, 0);
     }
 
+    public void SetVitals(uint health, uint maxHealth)
+    {
+        var obj = Ptr;
+        if (obj == null) return;
+        var packet = new StatusEffectListDoublePacket
+        {
+            ClassJob = obj->ClassJob,
+            Level = obj->Level,
+            Level_2 = obj->Level,
+            CurrentHP = health,
+            MaxHP = maxHealth,
+            CurrentMP = (ushort)obj->Mana,
+            MaxMP = (ushort)obj->MaxMana,
+            DamageShield = obj->ShieldValue,
+        };
+        var first = (StatusEffectListStatus*)((byte*)&packet + StatusEffectListDoublePacket.StatusesOffset);
+        var second = (StatusEffectListStatus*)((byte*)&packet + StatusEffectListDoublePacket.ExtraStatusesOffset);
+        var statuses = obj->StatusManager.Status;
+        for (var i = 0; i < statuses.Length && i < 2 * StatusEffectListDoublePacket.Capacity; i++)
+        {
+            var entry = i < StatusEffectListDoublePacket.Capacity ? &first[i] : &second[i - StatusEffectListDoublePacket.Capacity];
+            entry->StatusId = statuses[i].StatusId;
+            entry->Param = statuses[i].Param;
+            entry->RemainingTime = statuses[i].RemainingTime;
+            entry->SourceEntityId = statuses[i].SourceObject.ObjectId;
+        }
+        PacketDispatcherPointers.HandleStatusEffectListDoublePacket(((GameObject*)obj)->EntityId, &packet, 0);
+    }
+
+    public void SetMana(uint mana, uint maxMana)
+    {
+        var obj = Ptr;
+        if (obj == null) return;
+        var packet = new StatusEffectListDoublePacket
+        {
+            ClassJob = obj->ClassJob,
+            Level = obj->Level,
+            Level_2 = obj->Level,
+            CurrentHP = obj->Health,
+            MaxHP = obj->MaxHealth,
+            CurrentMP = (ushort)mana,
+            MaxMP = (ushort)maxMana,
+            DamageShield = obj->ShieldValue,
+        };
+        var first = (StatusEffectListStatus*)((byte*)&packet + StatusEffectListDoublePacket.StatusesOffset);
+        var second = (StatusEffectListStatus*)((byte*)&packet + StatusEffectListDoublePacket.ExtraStatusesOffset);
+        var statuses = obj->StatusManager.Status;
+        for (var i = 0; i < statuses.Length && i < 2 * StatusEffectListDoublePacket.Capacity; i++)
+        {
+            var entry = i < StatusEffectListDoublePacket.Capacity ? &first[i] : &second[i - StatusEffectListDoublePacket.Capacity];
+            entry->StatusId = statuses[i].StatusId;
+            entry->Param = statuses[i].Param;
+            entry->RemainingTime = statuses[i].RemainingTime;
+            entry->SourceEntityId = statuses[i].SourceObject.ObjectId;
+        }
+        PacketDispatcherPointers.HandleStatusEffectListDoublePacket(((GameObject*)obj)->EntityId, &packet, 0);
+    }
+
     // ── Effects ──────────────────────────────────────────────────────────────
 
     public ushort GetTetherId(byte slot)

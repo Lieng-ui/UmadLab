@@ -682,16 +682,23 @@ public unsafe class MainWindow : Window, IDisposable
         ImGui.EndTooltip();
     }
 
-    // Green while the bridge is switched on, grey while it is off. Whether an Endpoint is actually
-    // listening is only in the tooltip: one colour per switch state keeps the dot readable at a glance.
+    // Three states: grey = bridge off, amber = on but nothing accepted a line yet, green = the
+    // Endpoint answered. The label spells the state out so the colour is only a fast hint.
     private static void DrawBridgeStatus()
     {
         var scale = ImGuiHelpers.GlobalScale;
         var enabled = Plugin.Config?.EnableActBridge ?? false;
         var connected = enabled && AnoMech.Core.Game.ActLogBridge.IsConnected;
-        var color = enabled
-            ? new Vector4(0.40f, 0.85f, 0.40f, 1f)
-            : new Vector4(0.55f, 0.55f, 0.55f, 1f);
+        var color = !enabled
+            ? new Vector4(0.55f, 0.55f, 0.55f, 1f)
+            : connected
+                ? new Vector4(0.40f, 0.85f, 0.40f, 1f)
+                : new Vector4(0.95f, 0.72f, 0.25f, 1f);
+        var label = !enabled
+            ? "桥接功能已禁用"
+            : connected
+                ? "桥接功能已启用"
+                : "桥接功能已启用，仍等待Endpoint";
 
         ImGui.SameLine(0f, 10f * scale);
         var lineHeight = ImGui.GetTextLineHeight();
@@ -703,7 +710,7 @@ public unsafe class MainWindow : Window, IDisposable
             ImGui.GetColorU32(color));
         ImGui.Dummy(new Vector2(radius * 2f, lineHeight));
         ImGui.SameLine(0f, 3f * scale);
-        ImGui.TextColored(color, enabled ? "桥接功能已启用" : "桥接功能已禁用");
+        ImGui.TextColored(color, label);
 
         if (!ImGui.IsItemHovered()) return;
         ImGui.BeginTooltip();

@@ -257,7 +257,7 @@ public abstract class SimCharacter : ISimObject, IPositioned
         => SimEvents?.Raise(new StatusAdded(this, status.StatusId, status.Stacks, previousStacks, appliedBy?.Action, appliedBy?.Caster));
 
     // For logging: the party role when available, else the type name.
-    private string DiagnosticName => (this as ISimPartyMember)?.Role.ToString() ?? GetType().Name;
+    internal string DiagnosticName => (this as ISimPartyMember)?.Role.ToString() ?? GetType().Name;
 
     public SimStatus AddStatusParam(ushort statusId, int param, float duration = 0f)
     {

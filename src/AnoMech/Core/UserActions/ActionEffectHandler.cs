@@ -23,14 +23,24 @@ internal sealed unsafe class ActionEffectHandler : IUserActionHandler
         var am = ActionManager.Instance();
         if (am == null) return;
         // SourceSequence makes the client treat it as that action resolving.
-        var target = DeliveryTarget(player);
+        // UseActionLocationDetour sets LastActionLocation only for ground-targeted actions (e.g. Sacred Soil 188,
+        // whose Lumina CastType is Circle rather than GroundCircle).
+        var groundPos = Natives.PlayerInput.LastActionLocation;
+        var isGround = groundPos.HasValue;
+        var target = isGround ? player.GameObjectId : DeliveryTarget(player);
+        var animTarget = isGround ? new GameObjectId { ObjectId = 0xE0000000, Type = 0 } : target;
+        var pos = isGround ? groundPos!.Value : player.Position;
+
+        ActionEffectTarget effectTarget;
+        if (role != ComboRole.None)
+            effectTarget = new ActionEffectTarget(target, [ActionEffectEntry.ActionMarker(PlayerCombo.ComboId(actionId), role == ComboRole.Continuation)]);
+        else
+            effectTarget = new ActionEffectTarget(target);
+
         player.ReceiveActionEffect(new ActionEffectData(
-            actionId, ActionType.Action, 0f, (ushort)actionId, 0, 0, player.Rotation, player.Position,
-            AnimationTarget: target,
-            // Every action lands so its hit plays on the target; a combo step also carries its marker.
-            Targets: [role == ComboRole.None
-                ? new ActionEffectTarget(target)
-                : new ActionEffectTarget(target, [ActionEffectEntry.ActionMarker(PlayerCombo.ComboId(actionId), role == ComboRole.Continuation)])],
+            actionId, ActionType.Action, 0f, (ushort)actionId, 0, 0, player.Rotation, pos,
+            AnimationTarget: animTarget,
+            Targets: [effectTarget],
             SourceSequence: am->LastUsedActionSequence));
     }
 

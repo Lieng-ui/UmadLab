@@ -28,6 +28,7 @@ public sealed unsafe class LocalPlayerInputHooks : ILocalPlayerInput
     // The engine's own per-frame movement sample (the signal bossmod reads): input intent, not a
     // position delta.
     public bool MovementInputActive { get; private set; }
+    public Vector3? LastActionLocation { get; private set; }
 
     public bool IsAutoAttacking => UIState.Instance()->WeaponState.AutoAttackState.IsAutoAttacking;
 
@@ -190,7 +191,6 @@ public sealed unsafe class LocalPlayerInputHooks : ILocalPlayerInput
     private uint ActionStatusDetour(ActionManager* self, ActionType actionType, uint actionId, ulong targetId, bool checkRecastActive, bool checkCastingActive, uint* outOptExtraInfo)
     {
         var native = actionStatusHook.Original(self, actionType, actionId, targetId, checkRecastActive, checkCastingActive, outOptExtraInfo);
-        if (native == 0) return native;
         try
         {
             return AdjustActionStatus?.Invoke(actionType, actionId, checkRecastActive) ?? native;
@@ -256,6 +256,7 @@ public sealed unsafe class LocalPlayerInputHooks : ILocalPlayerInput
         // The hotbar presses the button's own id; what runs is what the button is adjusted to, which
         // the action itself can change (enchanted melee spending the mana its swap depends on).
         var ran = actionType == ActionType.Action ? self->GetAdjustedActionId(actionId) : actionId;
+        if (AdjustActionStatus?.Invoke(actionType, ran, true) is > 0) return false;
         var sequence = self->LastUsedActionSequence;
         var result = useActionHook.Original(self, actionType, actionId, targetId, extraParam, mode, comboRouteId, outOptAreaTargeted);
         if (result)
@@ -263,7 +264,11 @@ public sealed unsafe class LocalPlayerInputHooks : ILocalPlayerInput
             actionUsedSincePoll = true;
             // A press during the GCD succeeds by queueing; it runs later, through here again. Reporting
             // it now would apply its effects before it runs and can leave it unusable when it does.
-            if (!Queued(self, actionId, ran, sequence)) ActionExecuted?.Invoke(actionType, ran, targetId);
+            if (!Queued(self, actionId, ran, sequence))
+            {
+                LastActionLocation = null;
+                ActionExecuted?.Invoke(actionType, ran, targetId);
+            }
         }
         return result;
     }
@@ -279,6 +284,7 @@ public sealed unsafe class LocalPlayerInputHooks : ILocalPlayerInput
         if (result)
         {
             actionUsedSincePoll = true;
+            LastActionLocation = location != null ? *location : null;
             ActionExecuted?.Invoke(actionType, ran, targetId);
         }
         return result;

@@ -43,8 +43,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
     [PluginService] internal static ICondition Condition { get; private set; } = null!;
     [PluginService] internal static IGameConfig GameConfig { get; private set; } = null!;
 
-    private const string CommandName = "/anomech";
-    private const string CommandAlias = "/ulab";
+    private const string CommandName = "/ulab";
     private bool commandsRegistered;
 
     internal static Configuration Config { get; private set; } = null!;
@@ -76,6 +75,13 @@ public sealed class Plugin : IAsyncDalamudPlugin
         try
         {
             Config = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+            // These toggles are hidden from the settings window, so pin their values here: a saved
+            // config from an older build could otherwise keep a hidden option in the wrong state
+            // with no way to change it in the UI.
+            Config.SuppressBgm = false;
+            Config.EnableMechanicResultMarks = false;
+            Config.EnableUserActions = true;
+            Config.EnableTankMitigation = true;
 
             LogManager = new LogManager();
             if (Config.EnableEventLogging) LogManager.Open();
@@ -110,15 +116,11 @@ public sealed class Plugin : IAsyncDalamudPlugin
 
             CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
             {
-                HelpMessage = "Open UmadLab. Subcommands: config, mp, start, reset, leave"
+                HelpMessage = "打开 UmadLab。子命令：config, mp, start, reset, leave"
             });
             CommandManager.AddHandler("/umadenc", new CommandInfo(OnUmadEncCommand)
             {
                 HelpMessage = "打开串联器"
-            });
-            CommandManager.AddHandler(CommandAlias, new CommandInfo(OnCommand)
-            {
-                HelpMessage = "打开 UmadLab（同 /anomech）"
             });
             commandsRegistered = true;
 
@@ -255,7 +257,6 @@ public sealed class Plugin : IAsyncDalamudPlugin
         if (commandsRegistered)
         {
             CommandManager.RemoveHandler(CommandName);
-            CommandManager.RemoveHandler(CommandAlias);
         }
     }
 

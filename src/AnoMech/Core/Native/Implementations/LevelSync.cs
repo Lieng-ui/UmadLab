@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using AnoMech.Core.Game.Party;
 using AnoMech.Core.Native.Implementations.Pointers;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
@@ -17,6 +18,9 @@ internal sealed unsafe class LevelSync
     private uint restedExp;
     private bool statsSynced;
     private PlayerStatsPacket savedStats;
+    private bool healthSynced;
+    private uint savedHealth;
+    private uint savedMaxHealth;
 
     // Before the zone load, while the player still has the inn's values.
     public void Capture()
@@ -26,6 +30,7 @@ internal sealed unsafe class LevelSync
         restedExp = Plugin.PlayerState.BaseRestedExperience;
         levelSynced = false;
         statsSynced = false;
+        healthSynced = false;
     }
 
     public void Apply(ContentFinderCondition cfc, Character* player, byte classJobId)
@@ -69,6 +74,16 @@ internal sealed unsafe class LevelSync
 
             PacketDispatcherPointers.HandlePlayerStatsPacket(0, &stats);
         }
+
+        var effectiveLevel = cfcLevelSync != 0 ? cfcLevelSync : currentLevel;
+        if (effectiveLevel >= 100 && player != null)
+        {
+            savedHealth = player->Health;
+            savedMaxHealth = player->MaxHealth;
+            healthSynced = true;
+            var targetMaxHp = PartyHealth.MaxHealthForJob(classJobId, effectiveLevel);
+            SendCharacterVitals(player, effectiveLevel, targetMaxHp, targetMaxHp);
+        }
     }
 
     public void Reset(Character* player, byte classJobId)
@@ -95,11 +110,23 @@ internal sealed unsafe class LevelSync
             PacketDispatcherPointers.HandlePlayerStatsPacket(0, &stats);
             statsSynced = false;
         }
+
+        if (healthSynced && player != null)
+        {
+            SendCharacterVitals(player, (byte)level, savedHealth, savedMaxHealth);
+            healthSynced = false;
+        }
     }
 
     // UpdateClassInfo only reaches PlayerState; the character's own level comes with its status
     // list, so the player's current statuses go along unchanged.
     private static void SendCharacterLevel(Character* player, byte characterLevel)
+    {
+        if (player == null) return;
+        SendCharacterVitals(player, characterLevel, player->Health, player->MaxHealth);
+    }
+
+    private static void SendCharacterVitals(Character* player, byte characterLevel, uint health, uint maxHealth)
     {
         if (player == null) return;
 
@@ -108,8 +135,8 @@ internal sealed unsafe class LevelSync
             ClassJob = player->ClassJob,
             Level = characterLevel,
             Level_2 = characterLevel,
-            CurrentHP = player->Health,
-            MaxHP = player->MaxHealth,
+            CurrentHP = health,
+            MaxHP = maxHealth,
             CurrentMP = (ushort)player->Mana,
             MaxMP = (ushort)player->MaxMana,
             DamageShield = player->ShieldValue,

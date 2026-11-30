@@ -31,6 +31,10 @@ public sealed unsafe class UserActions : IUserActions
         // Before JobActionHandler: its ClearStatuses spends a Meikyo Shisui stack, and the state
         // handler has to read the status while the stack that waives the combo is still up.
         new SamuraiStateHandler(),
+        // Before JobActionHandler: ScholarStateHandler checks Emergency Tactics (792) before ClearStatuses consumes it.
+        new ScholarStateHandler(),
+        new SageStateHandler(),
+        new HealerMpHandler(),
         new JobActionHandler(),
         new LimitBreakHandler(),
         new BlackMageStateHandler(),

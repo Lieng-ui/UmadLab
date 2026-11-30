@@ -43,49 +43,8 @@ public class ConfigWindow : Window, IDisposable
             configuration.Save();
         }
 
-        var suppressBgm = configuration.SuppressBgm;
-        if (ImGui.Checkbox("静音场景 BGM", ref suppressBgm))
-        {
-            configuration.SuppressBgm = suppressBgm;
-            configuration.Save();
-        }
-
-        var resultMarks = configuration.EnableMechanicResultMarks;
-        if (ImGui.Checkbox("显示机制成功/失败标记", ref resultMarks))
-        {
-            configuration.EnableMechanicResultMarks = resultMarks;
-            configuration.Save();
-        }
-
-        var userActions = configuration.EnableUserActions;
-        if (ImGui.Checkbox("启用自身技能结算", ref userActions))
-        {
-            configuration.EnableUserActions = userActions;
-            configuration.Save();
-            if (userActions) Natives.UserActions.Enable();
-            else Natives.UserActions.Disable();
-        }
-
-        if (configuration.EnableUserActions)
-        {
-            var threshold = configuration.CastInterruptThreshold;
-            ImGui.SetNextItemWidth(90 * ImGuiHelpers.GlobalScale);
-            if (ImGui.InputFloat("滑步判定窗口 (秒)", ref threshold, 0.05f, 0.1f, "%.2f"))
-            {
-                configuration.CastInterruptThreshold = Math.Clamp(threshold, 0f, 5f);
-                configuration.Save();
-            }
-
-            var tankMitigation = configuration.EnableTankMitigation;
-            if (ImGui.Checkbox("启用坦克减伤判定", ref tankMitigation))
-            {
-                configuration.EnableTankMitigation = tankMitigation;
-                configuration.Save();
-            }
-            if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("Some tankbusters (depending on scenario support) will check your mitigation.");
-        }
-
+        // Hidden on purpose: 静音场景 BGM / 显示机制成功失败标记 / 启用自身技能结算 /
+        // 滑步判定窗口 / 启用坦克减伤判定. Their values are pinned in Plugin load instead.
         ImGui.Separator();
 
         var logging = configuration.EnableEventLogging;
@@ -109,7 +68,7 @@ public class ConfigWindow : Window, IDisposable
             else ActLogBridge.Stop();
         }
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("通过 Triggernometry 自带 Endpoint 转发模拟日志（免装额外 ACT 插件，不干扰 Cactbot）。");
+            ImGui.SetTooltip("通过 Triggernometry 自带 Endpoint 转发模拟日志。");
         if (configuration.EnableActBridge)
         {
             ImGui.SameLine();
@@ -123,13 +82,13 @@ public class ConfigWindow : Window, IDisposable
                 configuration.ActBridgeEndpointUrl = url;
                 configuration.Save();
             }
-            ImGui.SameLine();
-            if (ImGui.Button("测试进本##act_ep_test"))
+            // On its own line: sharing the row with the 220px input clipped the label on narrow windows.
+            if (ImGui.Button("测试##act_ep_test"))
                 ActLogBridge.EmitZoneEnter(1363, "妖星乱舞绝境战");
         }
 
-        ImGui.Separator();
-        DrawMultiplayerServer();
+        // Multiplayer server section is hidden for this build: the relay picker isn't needed for
+        // single-player practice, and leaving it off the window keeps the settings page short.
 
 #if DEBUG
         ImGui.Separator();

@@ -9,12 +9,14 @@ public sealed class UmadP4FullState
 {
     public float CountdownSeconds { get; }
     public bool EnableCheatSheet { get; }
+    public P4CheatSheetMode CheatSheetMode { get; }
     public UmadP4KefkaSaysState KefkaSays { get; }
 
     public UmadP4FullState(SimWorld world, UmadP4FullStateOverrides overrides, float countdownSeconds)
     {
         CountdownSeconds = countdownSeconds;
         EnableCheatSheet = overrides.EnableCheatSheet;
+        CheatSheetMode = overrides.CheatSheetMode;
         KefkaSays = new UmadP4KefkaSaysState(world.Rng, world.Party, overrides.KefkaSays);
     }
 }

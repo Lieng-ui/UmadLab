@@ -183,8 +183,9 @@ internal sealed unsafe class BattleCharas : IBattleCharas
         common.TargetId = 0xE0000000;
         common.OwnerId = 0xE0000000;
         common.TetherTargetId = 0xE0000000;
-        common.MaxHealthPoints = DoppelMaxHealth;
-        common.HealthPoints = DoppelMaxHealth;
+        var doppelMaxHp = PartyHealth.MaxHealthForJob(preset.ClassJob, level);
+        common.MaxHealthPoints = doppelMaxHp;
+        common.HealthPoints = doppelMaxHp;
         common.DisplayFlags = SpawnPlayerDisplayFlags;
         common.MaxResourcePoints = SpawnResourcePoints;
         common.ResourcePoints = SpawnResourcePoints;

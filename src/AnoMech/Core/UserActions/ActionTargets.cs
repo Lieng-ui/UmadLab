@@ -22,7 +22,12 @@ internal static class ActionTargets
                 if (target != null && !ReferenceEquals(target, ctx.Caster) && action.CanTargetParty) return [target];
                 return action.CanTargetSelf ? [ctx.Caster] : [];
             case CastType.Circle:
-                return members.Where(m => InRange(ctx.Caster, m, action.EffectRange)).ToList();
+            case CastType.Circle2:
+            case CastType.GroundCircle:
+                var center = ctx.CasterIsPlayer && Natives.PlayerInput.LastActionLocation is { } worldPos
+                    ? game.World.Coordinates.ToLocal(worldPos)
+                    : ctx.Caster.Position;
+                return members.Where(m => InRangePos(center, m, action.EffectRange)).ToList();
             default:
                 Plugin.Log.Warning($"ActionTargets: action {ctx.ActionId} has unsupported CastType {action.CastType}; applied to the caster only");
                 return [ctx.Caster];
@@ -50,9 +55,12 @@ internal static class ActionTargets
 
     // An AoE reaches a target whose hitbox edge is inside it, not just its centre.
     private static bool InRange(SimCharacter caster, SimCharacter target, float range)
+        => InRangePos(caster.Position, target, range);
+
+    private static bool InRangePos(System.Numerics.Vector3 pos, SimCharacter target, float range)
     {
-        var dx = target.Position.X - caster.Position.X;
-        var dz = target.Position.Z - caster.Position.Z;
+        var dx = target.Position.X - pos.X;
+        var dz = target.Position.Z - pos.Z;
         var reach = range + target.HitboxRadius;
         return dx * dx + dz * dz <= reach * reach;
     }

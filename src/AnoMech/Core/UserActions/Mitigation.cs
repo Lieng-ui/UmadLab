@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using AnoMech.Core.EnemyActions;
 using AnoMech.Core.Native.Interfaces;
 using AnoMech.Core.SimObjects;
+using AnoMech.Core.UserActions.Jobs;
 
 namespace AnoMech.Core.UserActions;
 
@@ -69,6 +70,25 @@ public readonly record struct Mitigation(
         [2684] = new(Damage: 0.15f),   // Clarity of Corundum
         [1839] = new(Magic: 0.10f, Physical: 0.05f),   // Heart of Light
         [1931] = new(Damage: 0.80f),   // Gunmetal Soul
+
+        // SCH
+        [297]  = new(ShieldPotency: 540f),             // Galvanize
+        [299]  = new(Damage: 0.10f),                   // Sacred Soil
+        [317]  = new(Magic: 0.05f),                    // Fey Illumination
+        [1917] = new(ShieldPotency: 250f),             // Seraphic Veil / Consolation
+        [1918] = new(ShieldPotency: 540f),             // Catalyze (crit Adloquium shield)
+        [2710] = new(MaxHp: 0.10f),                    // Protraction
+        [2711] = new(Damage: 0.10f),                   // Desperate Measures (Expedient)
+
+        // SGE
+        [2607] = new(ShieldPotency: 540f),             // Eukrasian Diagnosis
+        [2609] = new(ShieldPotency: 360f),             // Eukrasian Prognosis
+        [2612] = new(ShieldPotency: 300f),             // Haima
+        [2613] = new(ShieldPotency: 200f),             // Panhaima
+        [2618] = new(Damage: 0.10f),                   // Kerachole
+        [2619] = new(Damage: 0.10f),                   // Taurochole
+        [3003] = new(Damage: 0.10f),                   // Holos
+        [3365] = new(ShieldPotency: 300f),             // Holosakos (Holos shield)
     };
 
     // The single damage reduction that would let a full-HP target survive the same hit, 0..1:
@@ -102,7 +122,11 @@ public readonly record struct Mitigation(
     public static void SpendShields(SimCharacter target)
     {
         foreach (var status in target.ActiveStatusSnapshot)
-            if (ByStatusId.TryGetValue(status.StatusId, out var m) && m.IsShield)
-                target.RemoveStatus(status.StatusId);
+        {
+            if (!ByStatusId.TryGetValue(status.StatusId, out var m) || !m.IsShield) continue;
+            target.RemoveStatus(status.StatusId);
+            if (status.StatusId == 2607)
+                SageStateHandler.OnEukrasianDiagnosisBroken();
+        }
     }
 }
