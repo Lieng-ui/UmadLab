@@ -61,9 +61,9 @@ public unsafe class MainWindow : Window, IDisposable
     private PartyRole? _roleOverride;
     private bool _soloMode;
 
-    // Index into the selected scenario's AiStrats; reset to the first strat whenever the
-    // selected scenario changes. -1 when a grouped scenario's selected region has no strats
-    // (Start is then gated off).
+    // Index into the selected scenario's AiStrats; remembered per scenario in
+    // Plugin.Config.SelectedStratByScenario and restored on switch/reload. -1 when a
+    // grouped scenario's selected region has no strats (Start is then gated off).
     private int _selectedStrat;
 
     // Index into the selected zone's WaymarkPresets. Remembered per zone so switching between
@@ -434,12 +434,19 @@ public unsafe class MainWindow : Window, IDisposable
         _selectedScenario = scenario;
         _openZone = scenario.Phase.Zone;
         _soloMode = false;
-        _selectedStrat = 0;
+        Plugin.Config.SelectedStratByScenario ??= new();
+        var savedStrat = Plugin.Config.SelectedStratByScenario.TryGetValue(scenario.FullName(), out var remembered)
+            ? remembered
+            : 0;
+        _selectedStrat = savedStrat >= 0 && savedStrat < scenario.AiStrats.Count ? savedStrat : 0;
         _selectedWaymark = _waymarkMemory.GetValueOrDefault(scenario.Phase.Zone);
         if (_selectedWaymark < 0 || _selectedWaymark >= scenario.Phase.Zone.WaymarkPresets.Count)
             _selectedWaymark = 0;
-        // Restore the last region picked for this scenario; ReconcileStrat snaps null to its first region.
+        // Restore the last region picked for this scenario; after a reload fall back to the
+        // remembered strat's own group so ReconcileStrat preserves the restored strat.
         _selectedStratGroup = _stratGroupMemory.GetValueOrDefault(scenario);
+        if (_selectedStratGroup is null && _selectedStrat >= 0 && _selectedStrat < scenario.AiStrats.Count)
+            _selectedStratGroup = scenario.AiStrats[_selectedStrat].Group;
         ReconcileStrat();
 
         if (persist)
@@ -564,7 +571,8 @@ public unsafe class MainWindow : Window, IDisposable
         var groups = StratGroups(scenario);
         if (groups.Count == 0)
         {
-            if (strats.Count > 1) _selectedStrat = Math.Clamp(_selectedStrat, 0, strats.Count - 1);
+            if (strats.Count == 0 || _selectedStrat < 0 || _selectedStrat >= strats.Count)
+                _selectedStrat = 0;
             return;
         }
         if (!GroupsContain(groups, _selectedStratGroup)) _selectedStratGroup = groups[0];
@@ -995,7 +1003,8 @@ public unsafe class MainWindow : Window, IDisposable
             for (var i = 0; i < strats.Count; i++) labels[i] = strats[i].Name;
             SettingsGrid.Row("打法:");
             ImGui.SetNextItemWidth(SetupDropdownWidth * ImGuiHelpers.GlobalScale);
-            ImGui.Combo("##strat", ref _selectedStrat, labels, labels.Length);
+            if (ImGui.Combo("##strat", ref _selectedStrat, labels, labels.Length))
+                RememberStrat(_selectedScenario, _selectedStrat);
         }
         ImGui.EndDisabled();
         if (mpGuest && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
@@ -1018,6 +1027,7 @@ public unsafe class MainWindow : Window, IDisposable
                 _selectedStratGroup = group;
                 _stratGroupMemory[_selectedScenario!] = group; // remember across scenario switches
                 ReconcileStrat();
+                RememberStrat(_selectedScenario!, _selectedStrat);
             }
             ImGui.PopID();
             if (selected) ImGui.PopStyleColor();
@@ -1036,7 +1046,21 @@ public unsafe class MainWindow : Window, IDisposable
         for (var i = 0; i < filtered.Count; i++) labels[i] = strats[filtered[i]].Name;
         ImGui.SetNextItemWidth(SetupDropdownWidth * ImGuiHelpers.GlobalScale);
         if (ImGui.Combo("##strat", ref localIdx, labels, labels.Length))
+        {
             _selectedStrat = filtered[localIdx];
+            RememberStrat(_selectedScenario!, _selectedStrat);
+        }
+    }
+
+    private static void RememberStrat(IScenario scenario, int stratIndex)
+    {
+        if (stratIndex < 0) return;
+        Plugin.Config.SelectedStratByScenario ??= new();
+        var key = scenario.FullName();
+        if (Plugin.Config.SelectedStratByScenario.TryGetValue(key, out var existing) && existing == stratIndex)
+            return;
+        Plugin.Config.SelectedStratByScenario[key] = stratIndex;
+        Plugin.Config.Save();
     }
 
     // Grouped scenarios need a real strat in the active region.

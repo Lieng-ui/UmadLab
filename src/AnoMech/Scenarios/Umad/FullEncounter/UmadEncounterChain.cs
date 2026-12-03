@@ -22,6 +22,33 @@ namespace AnoMech.Scenarios.Umad.FullEncounter;
 /// - P2→P3 跳过过场动画时，按实际跳过秒数自动补偿玩家所有冷却中技能的剩余冷却时间。
 /// - 进入每一 P 开头时自动存档（资源/Buff/CD），P2→P3 会在补偿完 CD 后再存档，读档时跳过重复补偿与覆盖存档。
 /// </summary>
+/// <summary>
+/// 绝妖星全流程串联器的纯配置对象（无运行态字段），可直接交给 ScenarioSettingsSync.Serialize / Apply 原地回填持久化。
+/// </summary>
+public sealed class UmadChainSettings
+{
+    public float CountdownSeconds { get; set; } = 5f;
+    public PartyRole? SelectedRole { get; set; } = PartyRole.MeleeDpsA;
+    public bool SoloMode { get; set; } = false;
+    public int SelectedWaymark { get; set; } = UmadEncounterChain.ResolveDefaultBigBoxWaymarkIndex();
+    public UltimateEmbraceMode P2FirstUltimateEmbrace { get; set; } = UltimateEmbraceMode.DualTankShare;
+    public UltimateEmbraceMode P2SecondUltimateEmbrace { get; set; } = UltimateEmbraceMode.DualTankShare;
+    public bool EnableP3CheatSheet { get; set; } = true;
+    public bool EnableP4CheatSheet { get; set; } = true;
+    public P4CheatSheetMode P4CheatSheetMode { get; set; } = P4CheatSheetMode.SelfSolution;
+    public BlackHoleTetherPriority P3TetherPriority { get; set; } = BlackHoleTetherPriority.Random;
+    public P3TankTargetBoss P3Decisive1MtBoss { get; set; } = P3TankTargetBoss.Exdeath;
+    public P3TankTargetBoss P3Decisive2MtBoss { get; set; } = P3TankTargetBoss.Chaos;
+    public P3ThunderSoloTank P3Thunder1Solo { get; set; } = P3ThunderSoloTank.Mt;
+    public P3ThunderSwapOrder P3Thunder2Swap { get; set; } = P3ThunderSwapOrder.MtThenSt;
+    public P3ThunderSwapOrder P3Thunder3Swap { get; set; } = P3ThunderSwapOrder.MtThenSt;
+    public P3ThunderSoloTank P3Thunder4Solo { get; set; } = P3ThunderSoloTank.St;
+    public P3ThunderSwapOrder P3Thunder5Swap { get; set; } = P3ThunderSwapOrder.StThenMt;
+    public float P3ChaosKillDelayAfterBigBangSec { get; set; } = 12.5f;
+    public float P3ExdeathKillDelayAfterChaosSec { get; set; } = 6.0f;
+    public float P5ClearTimeSec { get; set; } = 205.0f;
+}
+
 public sealed class UmadEncounterChain : IDisposable
 {
     public sealed record StageSpec(
@@ -72,26 +99,28 @@ public sealed class UmadEncounterChain : IDisposable
     private int pendingNextIndex = -1;
     private float transitionWaitRemaining;
 
-    public float CountdownSeconds { get; set; } = 5f;
-    public PartyRole? SelectedRole { get; set; } = PartyRole.MeleeDpsA;
-    public bool SoloMode { get; set; } = false;
-    public int SelectedWaymark { get; set; } = ResolveDefaultBigBoxWaymarkIndex();
-    public UltimateEmbraceMode P2FirstUltimateEmbrace { get; set; } = UltimateEmbraceMode.DualTankShare;
-    public UltimateEmbraceMode P2SecondUltimateEmbrace { get; set; } = UltimateEmbraceMode.DualTankShare;
-    public bool EnableP3CheatSheet { get; set; } = true;
-    public bool EnableP4CheatSheet { get; set; } = true;
-    public P4CheatSheetMode P4CheatSheetMode { get; set; } = P4CheatSheetMode.SelfSolution;
-    public BlackHoleTetherPriority P3TetherPriority { get; set; } = BlackHoleTetherPriority.Random;
-    public P3TankTargetBoss P3Decisive1MtBoss { get; set; } = P3TankTargetBoss.Exdeath;
-    public P3TankTargetBoss P3Decisive2MtBoss { get; set; } = P3TankTargetBoss.Chaos;
-    public P3ThunderSoloTank P3Thunder1Solo { get; set; } = P3ThunderSoloTank.Mt;
-    public P3ThunderSwapOrder P3Thunder2Swap { get; set; } = P3ThunderSwapOrder.MtThenSt;
-    public P3ThunderSwapOrder P3Thunder3Swap { get; set; } = P3ThunderSwapOrder.MtThenSt;
-    public P3ThunderSoloTank P3Thunder4Solo { get; set; } = P3ThunderSoloTank.St;
-    public P3ThunderSwapOrder P3Thunder5Swap { get; set; } = P3ThunderSwapOrder.StThenMt;
-    public float P3ChaosKillDelayAfterBigBangSec { get; set; } = 12.5f;
-    public float P3ExdeathKillDelayAfterChaosSec { get; set; } = 6.0f;
-    public float P5ClearTimeSec { get; set; } = 205.0f;
+    public UmadChainSettings Settings { get; } = new();
+
+    public float CountdownSeconds { get => Settings.CountdownSeconds; set => Settings.CountdownSeconds = value; }
+    public PartyRole? SelectedRole { get => Settings.SelectedRole; set => Settings.SelectedRole = value; }
+    public bool SoloMode { get => Settings.SoloMode; set => Settings.SoloMode = value; }
+    public int SelectedWaymark { get => Settings.SelectedWaymark; set => Settings.SelectedWaymark = value; }
+    public UltimateEmbraceMode P2FirstUltimateEmbrace { get => Settings.P2FirstUltimateEmbrace; set => Settings.P2FirstUltimateEmbrace = value; }
+    public UltimateEmbraceMode P2SecondUltimateEmbrace { get => Settings.P2SecondUltimateEmbrace; set => Settings.P2SecondUltimateEmbrace = value; }
+    public bool EnableP3CheatSheet { get => Settings.EnableP3CheatSheet; set => Settings.EnableP3CheatSheet = value; }
+    public bool EnableP4CheatSheet { get => Settings.EnableP4CheatSheet; set => Settings.EnableP4CheatSheet = value; }
+    public P4CheatSheetMode P4CheatSheetMode { get => Settings.P4CheatSheetMode; set => Settings.P4CheatSheetMode = value; }
+    public BlackHoleTetherPriority P3TetherPriority { get => Settings.P3TetherPriority; set => Settings.P3TetherPriority = value; }
+    public P3TankTargetBoss P3Decisive1MtBoss { get => Settings.P3Decisive1MtBoss; set => Settings.P3Decisive1MtBoss = value; }
+    public P3TankTargetBoss P3Decisive2MtBoss { get => Settings.P3Decisive2MtBoss; set => Settings.P3Decisive2MtBoss = value; }
+    public P3ThunderSoloTank P3Thunder1Solo { get => Settings.P3Thunder1Solo; set => Settings.P3Thunder1Solo = value; }
+    public P3ThunderSwapOrder P3Thunder2Swap { get => Settings.P3Thunder2Swap; set => Settings.P3Thunder2Swap = value; }
+    public P3ThunderSwapOrder P3Thunder3Swap { get => Settings.P3Thunder3Swap; set => Settings.P3Thunder3Swap = value; }
+    public P3ThunderSoloTank P3Thunder4Solo { get => Settings.P3Thunder4Solo; set => Settings.P3Thunder4Solo = value; }
+    public P3ThunderSwapOrder P3Thunder5Swap { get => Settings.P3Thunder5Swap; set => Settings.P3Thunder5Swap = value; }
+    public float P3ChaosKillDelayAfterBigBangSec { get => Settings.P3ChaosKillDelayAfterBigBangSec; set => Settings.P3ChaosKillDelayAfterBigBangSec = value; }
+    public float P3ExdeathKillDelayAfterChaosSec { get => Settings.P3ExdeathKillDelayAfterChaosSec; set => Settings.P3ExdeathKillDelayAfterChaosSec = value; }
+    public float P5ClearTimeSec { get => Settings.P5ClearTimeSec; set => Settings.P5ClearTimeSec = value; }
 
     public bool IsActive => active;
     public bool IsWaitingTransition => active && pendingNextIndex >= 0;
@@ -109,7 +138,7 @@ public sealed class UmadEncounterChain : IDisposable
         this.game.InstanceExited += OnInstanceExited;
     }
 
-    private static int ResolveDefaultBigBoxWaymarkIndex()
+    internal static int ResolveDefaultBigBoxWaymarkIndex()
     {
         var presets = UmadZone.Instance.WaymarkPresets;
         for (var i = 0; i < presets.Count; i++)

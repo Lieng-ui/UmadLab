@@ -4,7 +4,7 @@
 
 基于 [AnoMech](https://github.com/anomek/AnoMech)（作者 Anomek）的分支版本，AGPL-3.0 许可。
 
-当前版本：`0.2.3.0` ｜ 更新日志：[CHANGELOG.md](CHANGELOG.md)
+当前版本：`0.2.3.1` ｜ 更新日志：[CHANGELOG.md](CHANGELOG.md)
 
 ## 安装
 

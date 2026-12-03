@@ -1,13 +1,7 @@
 using System;
-using System.Collections.Generic;
-using System.Reflection;
 using System.Text.Json;
 using AnoMech.Core;
-using AnoMech.Core.Game.Party;
 using AnoMech.Scenarios.Umad.FullEncounter;
-using AnoMech.Scenarios.Umad.P2Full;
-using AnoMech.Scenarios.Umad.P3Full;
-using AnoMech.Scenarios.Umad.P4Full;
 
 namespace AnoMech.Scenarios;
 
@@ -34,20 +28,14 @@ internal static class ScenarioSettingsStore
             DiagnosticLog.Info($"[ScenarioSettings] Restored {restored} scenario setting group(s).");
     }
 
+    // UmadChainSettings is a plain config object owned by the chainer, so it needs no snapshot
+    // type of its own: it is filled in place, which keeps the chain's forwarding properties valid
+    // and avoids re-running the decisive/thunder coupling the user's saved values already encode.
     public static void RestoreChain(Configuration config, UmadEncounterChain chain)
     {
         if (string.IsNullOrEmpty(config.ChainSettings)) return;
-        try
-        {
-            var saved = JsonSerializer.Deserialize<ChainSettings>(config.ChainSettings);
-            if (saved == null) return;
-            CopyInto(saved, chain);
+        if (ScenarioSettingsSync.Apply(chain.Settings, config.ChainSettings))
             DiagnosticLog.Info("[ScenarioSettings] Restored chain settings.");
-        }
-        catch (Exception e)
-        {
-            DiagnosticLog.Warn($"[ScenarioSettings] Could not read saved chain settings: {e.Message}");
-        }
     }
 
     // Called from the frame pump; writes the config only when something actually changed.
@@ -69,8 +57,8 @@ internal static class ScenarioSettingsStore
             changed = true;
         }
 
-        var chainJson = JsonSerializer.Serialize(ChainSettings.From(chain));
-        if (chainJson != config.ChainSettings)
+        var chainJson = ScenarioSettingsSync.Serialize(chain.Settings);
+        if (chainJson != null && chainJson != config.ChainSettings)
         {
             config.ChainSettings = chainJson;
             changed = true;
@@ -80,48 +68,4 @@ internal static class ScenarioSettingsStore
     }
 
     private static string KeyOf(object overrides) => overrides.GetType().FullName ?? overrides.GetType().Name;
-
-    private static void CopyInto(object source, object target)
-    {
-        foreach (var property in target.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance))
-        {
-            if (!property.CanRead || !property.CanWrite || property.GetIndexParameters().Length > 0) continue;
-            var sourceProperty = source.GetType().GetProperty(property.Name);
-            if (sourceProperty == null || sourceProperty.PropertyType != property.PropertyType) continue;
-            property.SetValue(target, sourceProperty.GetValue(source));
-        }
-    }
-
-    // Snapshot of the chainer's user-facing settings; the chain object itself carries run state
-    // that must not be persisted.
-    private sealed class ChainSettings
-    {
-        public float CountdownSeconds { get; set; } = 5f;
-        public PartyRole? SelectedRole { get; set; } = PartyRole.MeleeDpsA;
-        public bool SoloMode { get; set; }
-        public int SelectedWaymark { get; set; }
-        public UltimateEmbraceMode P2FirstUltimateEmbrace { get; set; } = UltimateEmbraceMode.DualTankShare;
-        public UltimateEmbraceMode P2SecondUltimateEmbrace { get; set; } = UltimateEmbraceMode.DualTankShare;
-        public bool EnableP3CheatSheet { get; set; } = true;
-        public bool EnableP4CheatSheet { get; set; } = true;
-        public P4CheatSheetMode P4CheatSheetMode { get; set; } = P4CheatSheetMode.SelfSolution;
-        public BlackHoleTetherPriority P3TetherPriority { get; set; } = BlackHoleTetherPriority.Random;
-        public P3TankTargetBoss P3Decisive1MtBoss { get; set; } = P3TankTargetBoss.Exdeath;
-        public P3TankTargetBoss P3Decisive2MtBoss { get; set; } = P3TankTargetBoss.Chaos;
-        public P3ThunderSoloTank P3Thunder1Solo { get; set; } = P3ThunderSoloTank.Mt;
-        public P3ThunderSwapOrder P3Thunder2Swap { get; set; } = P3ThunderSwapOrder.MtThenSt;
-        public P3ThunderSwapOrder P3Thunder3Swap { get; set; } = P3ThunderSwapOrder.MtThenSt;
-        public P3ThunderSoloTank P3Thunder4Solo { get; set; } = P3ThunderSoloTank.St;
-        public P3ThunderSwapOrder P3Thunder5Swap { get; set; } = P3ThunderSwapOrder.StThenMt;
-        public float P3ChaosKillDelayAfterBigBangSec { get; set; } = 12.5f;
-        public float P3ExdeathKillDelayAfterChaosSec { get; set; } = 6.0f;
-        public float P5ClearTimeSec { get; set; } = 205.0f;
-
-        public static ChainSettings From(UmadEncounterChain chain)
-        {
-            var settings = new ChainSettings();
-            CopyInto(chain, settings);
-            return settings;
-        }
-    }
 }

@@ -27,6 +27,9 @@ public class Configuration : IPluginConfiguration
     public System.Collections.Generic.Dictionary<string, string> ScenarioSettings { get; set; } = [];
     public string ChainSettings { get; set; } = "";
 
+    // Last strat picked per scenario, keyed by IScenario.FullName(). Written by MainWindow.
+    public System.Collections.Generic.Dictionary<string, int> SelectedStratByScenario { get; set; } = new();
+
     // The player's own multiplayer server (see AnoMech.Relay.Host/README.md), used instead of
     // DefaultRelay while UseCustomRelay is on. Kept while the default is picked, so switching
     // back doesn't mean typing it again.
