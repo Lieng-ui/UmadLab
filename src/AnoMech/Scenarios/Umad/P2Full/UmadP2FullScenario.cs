@@ -116,11 +116,13 @@ public sealed class UmadP2FullScenario : IScenario
             BNpcBaseId: BNpcBaseId.GodKefka,
             NameId: BNpcNameId.Kefka,
             Level: 100,
-            Targetable: true,
+            Targetable: state.CountdownSeconds <= 0f,
             EnemyList: EnemyListMode.Always,
             Visibility: SpawnVisibility.Visible,
             LayoutId: BNpcLayoutId.GodKefka,
             Placement: new Placement(Vector3.Zero, -MathF.PI)));
+        if (state.CountdownSeconds > 0f)
+            At(0f, () => kefka?.SetTargetable(true));
 
         for (var i = 0; i < 3; i++)
         {
@@ -142,15 +144,37 @@ public sealed class UmadP2FullScenario : IScenario
 
     private void SchedulePreForsaken()
     {
+        At(0f, () => kefka?.SetTarget(party.Get(PartyRole.MainTank), follow: false));
+
         foreach (var at in new[] { 3.50f, 6.50f, 15.00f, 18.00f })
             At(at, () => kefka?.Cast(UmadActions.AutoAttack, party.Get(PartyRole.MainTank)));
 
-        At(7.23f, () =>
+        ScheduleUltimateEmbrace(7.23f, state.FirstUltimateEmbrace);
+    }
+
+    private void ScheduleUltimateEmbrace(float castAt, UltimateEmbraceMode mode)
+    {
+        At(castAt, () =>
         {
-            if (party.Get(PartyRole.MainTank) is not { } mt) return;
-            mt.AttachLockonVfx(LockonId.TankBuster);
-            kefka?.Cast(UmadActions.UltimateEmbrace, mt);
+            var targetRole = mode == UltimateEmbraceMode.StSolo ? PartyRole.OffTank : PartyRole.MainTank;
+            if (party.Get(targetRole) is not { } target) return;
+            if (mode == UltimateEmbraceMode.StSolo)
+                kefka?.SetTarget(target, follow: false);
+            target.AttachLockonVfx(LockonId.SharedTankBuster);
+            var action = mode == UltimateEmbraceMode.DualTankShare
+                ? UmadActions.UltimateEmbrace
+                : UmadActions.UltimateEmbraceSolo;
+            kefka?.Cast(action, target);
         });
+
+        if (mode == UltimateEmbraceMode.StSolo)
+        {
+            At(castAt + 5.70f, () =>
+            {
+                if (party.Get(PartyRole.MainTank) is { } mt)
+                    kefka?.SetTarget(mt, follow: false);
+            });
+        }
     }
 
     private void ScheduleForsaken()
@@ -286,6 +310,7 @@ public sealed class UmadP2FullScenario : IScenario
 
     private void ScheduleTrineAndWings()
     {
+        At(135.80f, () => kefka?.SetTarget(party.Get(PartyRole.MainTank), follow: false));
         foreach (var at in new[] { 135.80f, 138.80f, 141.80f, 147.80f, 154.90f })
             At(at, () => kefka?.Cast(UmadActions.AutoAttack, party.Get(PartyRole.MainTank)));
 
@@ -312,12 +337,7 @@ public sealed class UmadP2FullScenario : IScenario
         At(161.96f, () => ResolveTrineWave(state.TrineWave3OuterIndices, includeCenter: true, trineWave3Props));
         At(162.45f, ResolveDoubleWings);
 
-        At(164.48f, () =>
-        {
-            if (party.Get(PartyRole.MainTank) is not { } mt) return;
-            mt.AttachLockonVfx(LockonId.TankBuster);
-            kefka?.Cast(UmadActions.UltimateEmbrace, mt);
-        });
+        ScheduleUltimateEmbrace(164.48f, state.SecondUltimateEmbrace);
 
         At(166.26f, ClearTrineProps);
         At(172.80f, () =>

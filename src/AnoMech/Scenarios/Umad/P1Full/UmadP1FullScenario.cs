@@ -272,11 +272,13 @@ public sealed class UmadP1FullScenario : IScenario
             BNpcBaseId: Constants.BNpcBaseId.KefkaP3,
             NameId: Constants.BNpcNameId.Kefka,
             Level: 100,
-            Targetable: true,
+            Targetable: state.CountdownSeconds <= 0f,
             EnemyList: EnemyListMode.Always,
             Visibility: SpawnVisibility.Visible,
             Placement: new Placement(Vector3.Zero, -float.Pi),
             LayoutId: Constants.BNpcLayoutId.KefkaP3));
+        if (state.CountdownSeconds > 0f)
+            At(0f, () => kefka?.SetTargetable(true));
         kefka?.KeepFacing(party.Get(PartyRole.MainTank));
 
         var propEventId = settingsWindow.Overrides.PropsBindDirector ? Constants.EObjId.PropEventId : 0u;

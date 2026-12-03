@@ -7,6 +7,8 @@ using AnoMech.Core.Game;
 using AnoMech.Core.Game.Party;
 using AnoMech.Core.Native.Implementations;
 using AnoMech.Scenarios;
+using AnoMech.Scenarios.Umad.P2Full;
+using AnoMech.Scenarios.Umad.P3Full;
 using AnoMech.Scenarios.Umad.P4Full;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Windowing;
@@ -30,6 +32,7 @@ public sealed class UmadEncounterChain : IDisposable
         float DefaultBuiltInTailSec);
 
     public const float ScenarioSettleSec = 1.00f;
+    public const float CheckpointCountdownSec = 5.00f;
     public const float RealP2ToP3UntargetableSec = 46.06f;
     public const float P3PreTargetableSec = 0.80f;
     public const float P3BigBangCombatSec = 282.95f;
@@ -73,9 +76,19 @@ public sealed class UmadEncounterChain : IDisposable
     public PartyRole? SelectedRole { get; set; } = PartyRole.MeleeDpsA;
     public bool SoloMode { get; set; } = false;
     public int SelectedWaymark { get; set; } = ResolveDefaultBigBoxWaymarkIndex();
+    public UltimateEmbraceMode P2FirstUltimateEmbrace { get; set; } = UltimateEmbraceMode.DualTankShare;
+    public UltimateEmbraceMode P2SecondUltimateEmbrace { get; set; } = UltimateEmbraceMode.DualTankShare;
     public bool EnableP3CheatSheet { get; set; } = true;
     public bool EnableP4CheatSheet { get; set; } = true;
     public P4CheatSheetMode P4CheatSheetMode { get; set; } = P4CheatSheetMode.SelfSolution;
+    public BlackHoleTetherPriority P3TetherPriority { get; set; } = BlackHoleTetherPriority.Random;
+    public P3TankTargetBoss P3Decisive1MtBoss { get; set; } = P3TankTargetBoss.Exdeath;
+    public P3TankTargetBoss P3Decisive2MtBoss { get; set; } = P3TankTargetBoss.Chaos;
+    public P3ThunderSoloTank P3Thunder1Solo { get; set; } = P3ThunderSoloTank.Mt;
+    public P3ThunderSwapOrder P3Thunder2Swap { get; set; } = P3ThunderSwapOrder.MtThenSt;
+    public P3ThunderSwapOrder P3Thunder3Swap { get; set; } = P3ThunderSwapOrder.MtThenSt;
+    public P3ThunderSoloTank P3Thunder4Solo { get; set; } = P3ThunderSoloTank.St;
+    public P3ThunderSwapOrder P3Thunder5Swap { get; set; } = P3ThunderSwapOrder.StThenMt;
     public float P3ChaosKillDelayAfterBigBangSec { get; set; } = 12.5f;
     public float P3ExdeathKillDelayAfterChaosSec { get; set; } = 6.0f;
     public float P5ClearTimeSec { get; set; } = 205.0f;
@@ -120,6 +133,53 @@ public sealed class UmadEncounterChain : IDisposable
         (stageIndex >= 0 && stageIndex < checkpoints.Length) ? checkpoints[stageIndex] : null;
 
     public bool HasAnyCheckpoint => checkpoints.Any(c => c is not null);
+
+    public void SetP3Decisive1MtBoss(P3TankTargetBoss boss)
+    {
+        if (P3Decisive1MtBoss == boss) return;
+        P3Decisive1MtBoss = boss;
+        SyncP3ThunderSoloFromDecisive();
+    }
+
+    public void SetP3Decisive2MtBoss(P3TankTargetBoss boss)
+    {
+        if (P3Decisive2MtBoss == boss) return;
+        P3Decisive2MtBoss = boss;
+        SyncP3ThunderSoloFromDecisive();
+    }
+
+    private void SyncP3ThunderSoloFromDecisive()
+    {
+        SetP3Thunder1Solo(P3Decisive1MtBoss == P3TankTargetBoss.Exdeath ? P3ThunderSoloTank.Mt : P3ThunderSoloTank.St);
+        var d1Swap = P3Decisive1MtBoss == P3TankTargetBoss.Exdeath ? P3ThunderSwapOrder.MtThenSt : P3ThunderSwapOrder.StThenMt;
+        var d2Swap = P3Decisive2MtBoss == P3TankTargetBoss.Exdeath ? P3ThunderSwapOrder.MtThenSt : P3ThunderSwapOrder.StThenMt;
+        P3Thunder2Swap = d1Swap;
+        P3Thunder3Swap = d1Swap;
+        P3Thunder5Swap = d2Swap;
+    }
+
+    public void SetP3Thunder1Solo(P3ThunderSoloTank tank)
+    {
+        P3Thunder1Solo = tank;
+        P3Thunder4Solo = tank == P3ThunderSoloTank.Mt ? P3ThunderSoloTank.St : P3ThunderSoloTank.Mt;
+    }
+
+    public void SetP3Thunder4Solo(P3ThunderSoloTank tank)
+    {
+        P3Thunder4Solo = tank;
+        P3Thunder1Solo = tank == P3ThunderSoloTank.Mt ? P3ThunderSoloTank.St : P3ThunderSoloTank.Mt;
+    }
+
+    public void ResetP3TankAndThunderDefaults()
+    {
+        P3Decisive1MtBoss = P3TankTargetBoss.Exdeath;
+        P3Decisive2MtBoss = P3TankTargetBoss.Chaos;
+        P3Thunder1Solo = P3ThunderSoloTank.Mt;
+        P3Thunder2Swap = P3ThunderSwapOrder.MtThenSt;
+        P3Thunder3Swap = P3ThunderSwapOrder.MtThenSt;
+        P3Thunder4Solo = P3ThunderSoloTank.St;
+        P3Thunder5Swap = P3ThunderSwapOrder.StThenMt;
+    }
 
     public void ClearCheckpoints()
     {
@@ -346,8 +406,9 @@ public sealed class UmadEncounterChain : IDisposable
         bool isChainedFollowup,
         EncounterCheckpoint? restoreCheckpoint)
     {
-        var countdownToApply = isChainedFollowup ? 0f : CountdownSeconds;
-        ApplyStageOverrides(stageIndex, scenario, countdownToApply, suppressNextCountdown: isChainedFollowup);
+        var isRestore = restoreCheckpoint is not null;
+        var countdownToApply = isRestore ? CheckpointCountdownSec : (isChainedFollowup ? 0f : CountdownSeconds);
+        ApplyStageOverrides(stageIndex, scenario, countdownToApply, suppressNextCountdown: !isRestore && isChainedFollowup);
 
         var presets = UmadZone.Instance.WaymarkPresets;
         var waymarkIdx = presets.Count > 0 ? Math.Clamp(SelectedWaymark, 0, presets.Count - 1) : 0;
@@ -373,7 +434,9 @@ public sealed class UmadEncounterChain : IDisposable
             if (restoreCheckpoint is not null)
             {
                 restoreCheckpoint.TryRestore(game.Player);
-                notify?.Invoke($"[UmadChain] 已读档回到 {Stages[stageIndex].Label} 开头（Buff {restoreCheckpoint.Statuses.Length} / 冷却中 {restoreCheckpoint.ActiveCooldownCount}）。");
+                if (countdownToApply > 0f)
+                    game.World.Events.Add(countdownToApply, () => restoreCheckpoint.TryRestore(game.Player));
+                notify?.Invoke($"[UmadChain] 已读档回到 {Stages[stageIndex].Label} 开头（Buff {restoreCheckpoint.Statuses.Length} / 冷却中 {restoreCheckpoint.ActiveCooldownCount}），{countdownToApply:F0}s 倒数后开战。");
             }
             else
             {
@@ -442,9 +505,22 @@ public sealed class UmadEncounterChain : IDisposable
         {
             SetPropertyIfWritable(ov, "CountdownSeconds", seconds);
 
-            if (stageIndex == 2)
+            if (stageIndex == 1)
+            {
+                SetPropertyIfWritable(ov, "FirstUltimateEmbrace", P2FirstUltimateEmbrace);
+                SetPropertyIfWritable(ov, "SecondUltimateEmbrace", P2SecondUltimateEmbrace);
+            }
+            else if (stageIndex == 2)
             {
                 SetPropertyIfWritable(ov, "EnableCheatSheet", EnableP3CheatSheet);
+                SetPropertyIfWritable(ov, "TetherPriority", P3TetherPriority);
+                SetPropertyIfWritable(ov, "Decisive1MtBoss", P3Decisive1MtBoss);
+                SetPropertyIfWritable(ov, "Decisive2MtBoss", P3Decisive2MtBoss);
+                SetPropertyIfWritable(ov, "Thunder1Solo", P3Thunder1Solo);
+                SetPropertyIfWritable(ov, "Thunder2Swap", P3Thunder2Swap);
+                SetPropertyIfWritable(ov, "Thunder3Swap", P3Thunder3Swap);
+                SetPropertyIfWritable(ov, "Thunder4Solo", P3Thunder4Solo);
+                SetPropertyIfWritable(ov, "Thunder5Swap", P3Thunder5Swap);
                 SetPropertyIfWritable(ov, "ChaosKillDelayAfterBigBangSec", Math.Clamp(P3ChaosKillDelayAfterBigBangSec, 5.0f, 25.0f));
                 SetPropertyIfWritable(ov, "ExdeathKillDelayAfterChaosSec", Math.Clamp(P3ExdeathKillDelayAfterChaosSec, 2.0f, 9.5f));
             }
@@ -522,7 +598,7 @@ public sealed class UmadEncounterChainWindow : Window, IDisposable
         SizeConstraints = new WindowSizeConstraints
         {
             MinimumSize = new Vector2(490f, 470f),
-            MaximumSize = new Vector2(760f, 820f),
+            MaximumSize = new Vector2(760f, 980f),
         };
     }
 
@@ -578,27 +654,91 @@ public sealed class UmadEncounterChainWindow : Window, IDisposable
             ImGui.EndCombo();
         }
 
-        ImGui.TextUnformatted("小抄开关");
-        ImGui.SameLine(labelColWidth);
-        var p3Cheat = chain.EnableP3CheatSheet;
-        if (ImGui.Checkbox("开启 P3 小抄##chain_p3_cheat", ref p3Cheat))
-            chain.EnableP3CheatSheet = p3Cheat;
-        ImGui.SameLine();
-        var p4Cheat = chain.EnableP4CheatSheet;
-        if (ImGui.Checkbox("开启 P4 小抄##chain_p4_cheat", ref p4Cheat))
-            chain.EnableP4CheatSheet = p4Cheat;
 
-        if (chain.EnableP4CheatSheet)
-        {
-            ImGui.TextUnformatted("P4 小抄模式");
-            ImGui.SameLine(labelColWidth);
-            var mode = chain.P4CheatSheetMode;
-            if (ImGui.RadioButton("打印自身解法##chain_p4_cs_self", mode == P4CheatSheetMode.SelfSolution))
-                chain.P4CheatSheetMode = P4CheatSheetMode.SelfSolution;
-            ImGui.SameLine();
-            if (ImGui.RadioButton("打印盗火1摇8表格宏##chain_p4_cs_daohuo", mode == P4CheatSheetMode.DaohuoTableMacro))
-                chain.P4CheatSheetMode = P4CheatSheetMode.DaohuoTableMacro;
-        }
+        string[] embraceLabels = ["双T分摊", "MT单吃", "ST单吃"];
+        var p2Embrace1 = (int)chain.P2FirstUltimateEmbrace;
+        ImGui.TextUnformatted("P2 一次终末双腕");
+        ImGui.SameLine(labelColWidth);
+        ImGui.SetNextItemWidth(180f);
+        if (ImGui.Combo("##umad_p2_embrace1", ref p2Embrace1, embraceLabels, embraceLabels.Length))
+            chain.P2FirstUltimateEmbrace = (UltimateEmbraceMode)p2Embrace1;
+
+        var p2Embrace2 = (int)chain.P2SecondUltimateEmbrace;
+        ImGui.TextUnformatted("P2 二次终末双腕");
+        ImGui.SameLine(labelColWidth);
+        ImGui.SetNextItemWidth(180f);
+        if (ImGui.Combo("##umad_p2_embrace2", ref p2Embrace2, embraceLabels, embraceLabels.Length))
+            chain.P2SecondUltimateEmbrace = (UltimateEmbraceMode)p2Embrace2;
+
+        string[] p3TetherPrioLabels = ["随机", "DHT (D1-4>H1-2>MT>ST)", "DHT (D1-4>H1-2>ST>MT)", "DTH (D1-4>MT>ST>H1-2)", "THD (MT>ST>H1-2>D1-4)", "TDH (MT>ST>D1-4>H1-2)", "HDT (H1-2>D1-4>MT>ST)", "HTD (H1-2>MT>ST>D1-4)"];
+        var p3TetherPrio = (int)chain.P3TetherPriority;
+        ImGui.TextUnformatted("P3 二运接线优先级");
+        ImGui.SameLine(labelColWidth);
+        ImGui.SetNextItemWidth(180f);
+        if (ImGui.Combo("##umad_p3_tether_prio", ref p3TetherPrio, p3TetherPrioLabels, p3TetherPrioLabels.Length))
+            chain.P3TetherPriority = (BlackHoleTetherPriority)p3TetherPrio;
+
+        ImGui.Separator();
+        ImGui.TextUnformatted("P3 仇恨与暴雷死刑");
+        ImGui.SameLine(labelColWidth);
+        if (ImGui.SmallButton("恢复默认##chain_p3_reset_tank"))
+            chain.ResetP3TankAndThunderDefaults();
+
+        string[] p3MtBossLabels = ["MT小艾(ST卡奥斯)", "MT卡奥斯(ST小艾)"];
+        string[] p3ThunderSoloLabels = ["MT 单吃两下", "ST 单吃两下"];
+        string[] p3ThunderSwapLabels = ["MT -> ST 换T", "ST -> MT 换T"];
+
+        var p3D1Mt = (int)chain.P3Decisive1MtBoss;
+        ImGui.TextUnformatted("P3 1决战仇恨");
+        ImGui.SameLine(labelColWidth);
+        ImGui.SetNextItemWidth(180f);
+        if (ImGui.Combo("##umad_p3_d1_mt", ref p3D1Mt, p3MtBossLabels, p3MtBossLabels.Length))
+            chain.SetP3Decisive1MtBoss((P3TankTargetBoss)p3D1Mt);
+
+        var p3D2Mt = (int)chain.P3Decisive2MtBoss;
+        ImGui.TextUnformatted("P3 2决战仇恨");
+        ImGui.SameLine(labelColWidth);
+        ImGui.SetNextItemWidth(180f);
+        if (ImGui.Combo("##umad_p3_d2_mt", ref p3D2Mt, p3MtBossLabels, p3MtBossLabels.Length))
+            chain.SetP3Decisive2MtBoss((P3TankTargetBoss)p3D2Mt);
+
+        var p3T1 = (int)chain.P3Thunder1Solo;
+        ImGui.TextUnformatted("P3 1暴雷 (一运)");
+        ImGui.SameLine(labelColWidth);
+        ImGui.SetNextItemWidth(180f);
+        if (ImGui.Combo("##umad_p3_t1", ref p3T1, p3ThunderSoloLabels, p3ThunderSoloLabels.Length))
+            chain.SetP3Thunder1Solo((P3ThunderSoloTank)p3T1);
+
+        var p3T2 = (int)chain.P3Thunder2Swap;
+        ImGui.TextUnformatted("P3 2暴雷 (麻将后)");
+        ImGui.SameLine(labelColWidth);
+        ImGui.SetNextItemWidth(180f);
+        if (ImGui.Combo("##umad_p3_t2", ref p3T2, p3ThunderSwapLabels, p3ThunderSwapLabels.Length))
+            chain.P3Thunder2Swap = (P3ThunderSwapOrder)p3T2;
+
+        var p3T3 = (int)chain.P3Thunder3Swap;
+        ImGui.TextUnformatted("P3 3暴雷 (2决战后)");
+        ImGui.SameLine(labelColWidth);
+        ImGui.SetNextItemWidth(180f);
+        if (ImGui.Combo("##umad_p3_t3", ref p3T3, p3ThunderSwapLabels, p3ThunderSwapLabels.Length))
+            chain.P3Thunder3Swap = (P3ThunderSwapOrder)p3T3;
+
+        var p3T4 = (int)chain.P3Thunder4Solo;
+        ImGui.TextUnformatted("P3 4暴雷 (二运1)");
+        ImGui.SameLine(labelColWidth);
+        ImGui.SetNextItemWidth(180f);
+        if (ImGui.Combo("##umad_p3_t4", ref p3T4, p3ThunderSoloLabels, p3ThunderSoloLabels.Length))
+            chain.SetP3Thunder4Solo((P3ThunderSoloTank)p3T4);
+
+        var p3T5 = (int)chain.P3Thunder5Swap;
+        ImGui.TextUnformatted("P3 5暴雷 (二运2)");
+        ImGui.SameLine(labelColWidth);
+        ImGui.SetNextItemWidth(180f);
+        if (ImGui.Combo("##umad_p3_t5", ref p3T5, p3ThunderSwapLabels, p3ThunderSwapLabels.Length))
+            chain.P3Thunder5Swap = (P3ThunderSwapOrder)p3T5;
+
+        ImGui.TextDisabled("注：1暴雷与4暴雷自动互斥（不可同T单吃）");
+        ImGui.Separator();
 
         var chaosDelay = chain.P3ChaosKillDelayAfterBigBangSec;
         ImGui.TextUnformatted("顶起后卡奥斯击杀");
@@ -621,6 +761,24 @@ public sealed class UmadEncounterChainWindow : Window, IDisposable
         if (ImGui.SliderFloat("##umad_p5_clear", ref p5Clear, 160f, 220f, "%.1f s"))
             chain.P5ClearTimeSec = p5Clear;
 
+        ImGui.Separator();
+        ImGui.TextUnformatted("小抄开关");
+        var p3Cheat = chain.EnableP3CheatSheet;
+        if (ImGui.Checkbox("开启 P3 小抄##chain_p3_cheat", ref p3Cheat))
+            chain.EnableP3CheatSheet = p3Cheat;
+        var p4Cheat = chain.EnableP4CheatSheet;
+        if (ImGui.Checkbox("开启 P4 小抄##chain_p4_cheat", ref p4Cheat))
+            chain.EnableP4CheatSheet = p4Cheat;
+        if (chain.EnableP4CheatSheet)
+        {
+            ImGui.Indent();
+            var cheatMode = chain.P4CheatSheetMode;
+            if (ImGui.RadioButton("打印自身解法##chain_p4_cs_self", cheatMode == P4CheatSheetMode.SelfSolution))
+                chain.P4CheatSheetMode = P4CheatSheetMode.SelfSolution;
+            if (ImGui.RadioButton("打印盗火1摇8表格宏##chain_p4_cs_daohuo", cheatMode == P4CheatSheetMode.DaohuoTableMacro))
+                chain.P4CheatSheetMode = P4CheatSheetMode.DaohuoTableMacro;
+            ImGui.Unindent();
+        }
         ImGui.Spacing();
         if (ImGui.Button("开始串联", new Vector2(115f, 0f)))
             chain.StartFromPhase(startPhaseIndex);

@@ -5,6 +5,7 @@ using AnoMech.Multiplayer;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Windowing;
+using Dalamud.Utility;
 using AnoMech.Core.Game;
 using AnoMech.Core.Native.Interfaces;
 
@@ -60,7 +61,7 @@ public class ConfigWindow : Window, IDisposable
             Plugin.LogManager.OpenLogsFolder();
 
         var actBridge = configuration.EnableActBridge;
-        if (ImGui.Checkbox("ACT / 宝宝椅桥接 (Endpoint)", ref actBridge))
+        if (ImGui.Checkbox("宝宝椅桥接 (Endpoint)", ref actBridge))
         {
             configuration.EnableActBridge = actBridge;
             configuration.Save();
@@ -83,6 +84,9 @@ public class ConfigWindow : Window, IDisposable
                 configuration.Save();
             }
             // On its own line: sharing the row with the 220px input clipped the label on narrow windows.
+            if (ImGui.Button("使用教程##act_ep_guide"))
+                Util.OpenLink("https://www.bilibili.com/video/BV1k91VzkE6q/?spm_id_from=333.1387.list.card_archive.click");
+            ImGui.SameLine();
             if (ImGui.Button("测试##act_ep_test"))
                 ActLogBridge.EmitZoneEnter(1363, "妖星乱舞绝境战");
         }

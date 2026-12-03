@@ -30,6 +30,19 @@ public sealed class UmadP3FullState
     public float ExdeathKillDelayAfterChaosSec { get; }
     public bool EnableCheatSheet { get; }
     public BlackHoleTetherPriority TetherPriority { get; }
+    public P3TankTargetBoss Decisive1MtBoss { get; }
+    public P3TankTargetBoss Decisive2MtBoss { get; }
+    public PartyRole Decisive1ExdeathTank => Decisive1MtBoss == P3TankTargetBoss.Exdeath ? PartyRole.MainTank : PartyRole.OffTank;
+    public PartyRole Decisive1ChaosTank => Decisive1MtBoss == P3TankTargetBoss.Chaos ? PartyRole.MainTank : PartyRole.OffTank;
+    public PartyRole Decisive2ExdeathTank => Decisive2MtBoss == P3TankTargetBoss.Exdeath ? PartyRole.MainTank : PartyRole.OffTank;
+    public PartyRole Decisive2ChaosTank => Decisive2MtBoss == P3TankTargetBoss.Chaos ? PartyRole.MainTank : PartyRole.OffTank;
+    public PartyRole Thunder1SoloTank { get; }
+    public PartyRole Thunder2FirstTank { get; }
+    public PartyRole Thunder2SecondTank { get; }
+    public PartyRole Thunder3FirstTank { get; }
+    public PartyRole Thunder3SecondTank { get; }
+    public PartyRole Thunder4SoloTank { get; }
+    public P3ThunderSwapOrder Thunder5Swap { get; }
 
     // Spot indices match UmadP3LimitCutState: 0=S, 1=SE, 2=E, 3=NE, 4=N, 5=NW, 6=W, 7=SW
     public int FireSpot { get; }
@@ -94,7 +107,25 @@ public sealed class UmadP3FullState
         ChaosKillDelayAfterBigBangSec = Math.Clamp(overrides.ChaosKillDelayAfterBigBangSec, 5.0f, 25.0f);
         ExdeathKillDelayAfterChaosSec = Math.Clamp(overrides.ExdeathKillDelayAfterChaosSec, 2.0f, 9.5f);
         EnableCheatSheet = overrides.EnableCheatSheet;
-        TetherPriority = overrides.TetherPriority;
+        TetherPriority = overrides.TetherPriority == BlackHoleTetherPriority.Random
+            ? rng.NextObj(
+                BlackHoleTetherPriority.DhtMtFirst,
+                BlackHoleTetherPriority.DhtStFirst,
+                BlackHoleTetherPriority.Dtn,
+                BlackHoleTetherPriority.Tnd,
+                BlackHoleTetherPriority.Tdh,
+                BlackHoleTetherPriority.Hdt,
+                BlackHoleTetherPriority.Htd)
+            : overrides.TetherPriority;
+        Decisive1MtBoss = overrides.Decisive1MtBoss;
+        Decisive2MtBoss = overrides.Decisive2MtBoss;
+        Thunder1SoloTank = overrides.Thunder1Solo == P3ThunderSoloTank.Mt ? PartyRole.MainTank : PartyRole.OffTank;
+        Thunder4SoloTank = Thunder1SoloTank == PartyRole.MainTank ? PartyRole.OffTank : PartyRole.MainTank;
+        Thunder2FirstTank = overrides.Thunder2Swap == P3ThunderSwapOrder.MtThenSt ? PartyRole.MainTank : PartyRole.OffTank;
+        Thunder2SecondTank = Thunder2FirstTank == PartyRole.MainTank ? PartyRole.OffTank : PartyRole.MainTank;
+        Thunder3FirstTank = overrides.Thunder3Swap == P3ThunderSwapOrder.MtThenSt ? PartyRole.MainTank : PartyRole.OffTank;
+        Thunder3SecondTank = Thunder3FirstTank == PartyRole.MainTank ? PartyRole.OffTank : PartyRole.MainTank;
+        Thunder5Swap = overrides.Thunder5Swap;
         FireSpot = overrides.FireSpot is 1 or 3 or 5 or 7 ? overrides.FireSpot.Value : rng.NextObj(1, 3, 5, 7);
         WaterSpot = Mod8(FireSpot + 4);
         WindSpot = Mod8(FireSpot + (rng.NextBool() ? 2 : 6));
@@ -137,8 +168,8 @@ public sealed class UmadP3FullState
 
         var bhOverrides = new UmadP3BlackHoleStateOverrides
         {
-            ThunderSet1 = ThunderIIIAssignment.OtInvulnsBoth,
-            ThunderSet2 = ThunderIIIAssignment.ShareOtFirst,
+            ThunderSet1 = Thunder4SoloTank == PartyRole.MainTank ? ThunderIIIAssignment.MtInvulnsBoth : ThunderIIIAssignment.OtInvulnsBoth,
+            ThunderSet2 = Thunder5Swap == P3ThunderSwapOrder.MtThenSt ? ThunderIIIAssignment.ShareMtFirst : ThunderIIIAssignment.ShareOtFirst,
         };
         BlackHole = new UmadP3BlackHoleState(world, bhOverrides);
     }
@@ -169,6 +200,50 @@ public sealed class UmadP3FullState
                 PartyRole.RegenHealer => 4,
                 PartyRole.ShieldHealer => 5,
                 PartyRole.OffTank => 6,
+                _ => 7,
+            },
+            BlackHoleTetherPriority.Tnd => role switch
+            {
+                PartyRole.MainTank => 0,
+                PartyRole.OffTank => 1,
+                PartyRole.RegenHealer => 2,
+                PartyRole.ShieldHealer => 3,
+                PartyRole.MeleeDpsA => 4,
+                PartyRole.MeleeDpsB => 5,
+                PartyRole.PhysRangedDps => 6,
+                _ => 7,
+            },
+            BlackHoleTetherPriority.Tdh => role switch
+            {
+                PartyRole.MainTank => 0,
+                PartyRole.OffTank => 1,
+                PartyRole.MeleeDpsA => 2,
+                PartyRole.MeleeDpsB => 3,
+                PartyRole.PhysRangedDps => 4,
+                PartyRole.CasterDps => 5,
+                PartyRole.RegenHealer => 6,
+                _ => 7,
+            },
+            BlackHoleTetherPriority.Hdt => role switch
+            {
+                PartyRole.RegenHealer => 0,
+                PartyRole.ShieldHealer => 1,
+                PartyRole.MeleeDpsA => 2,
+                PartyRole.MeleeDpsB => 3,
+                PartyRole.PhysRangedDps => 4,
+                PartyRole.CasterDps => 5,
+                PartyRole.MainTank => 6,
+                _ => 7,
+            },
+            BlackHoleTetherPriority.Htd => role switch
+            {
+                PartyRole.RegenHealer => 0,
+                PartyRole.ShieldHealer => 1,
+                PartyRole.MainTank => 2,
+                PartyRole.OffTank => 3,
+                PartyRole.MeleeDpsA => 4,
+                PartyRole.MeleeDpsB => 5,
+                PartyRole.PhysRangedDps => 6,
                 _ => 7,
             },
             _ => role switch

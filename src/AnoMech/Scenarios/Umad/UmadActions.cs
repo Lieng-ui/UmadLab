@@ -154,10 +154,17 @@ public static class UmadActions
         Timing = new() { DamageDelay = 0.62f },
     };
 
-        public static readonly EnemyAction UltimateEmbrace = new(UmadConstants.ActionId.UltimateEmbrace)
+    public static readonly EnemyAction UltimateEmbrace = new(UmadConstants.ActionId.UltimateEmbrace)
     {
         Cast = new() { AnimationLock = 2.1f },
         Effects = [Damage(MagicVulns, TankBuster, split: Stack(2))],
+        Timing = new() { DamageDelay = 0.62f },
+    };
+
+    public static readonly EnemyAction UltimateEmbraceSolo = new(UmadConstants.ActionId.UltimateEmbrace)
+    {
+        Cast = new() { AnimationLock = 2.1f },
+        Effects = [Damage(MagicVulns, TankBuster)],
         Timing = new() { DamageDelay = 0.62f },
     };
 

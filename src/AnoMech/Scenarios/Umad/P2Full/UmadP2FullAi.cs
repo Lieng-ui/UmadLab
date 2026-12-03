@@ -60,7 +60,7 @@ public sealed class UmadP2FullAi : IScenarioAi<UmadP2FullState>
         InitForsakenGroups();
 
         ai.Move(0.1f, PreForsakenOpenerSpots, jitter: 0.2f);
-        ai.Move(cd + 7.4f, UltimateEmbraceSpots, jitter: 0.15f);
+        ai.Move(cd + 7.4f, () => UltimateEmbraceSpots(state.FirstUltimateEmbrace), jitter: 0.15f);
         ai.Move(cd + 13.0f, PostEmbraceResetSpots, jitter: 0.2f);
 
         var tf = cd + ForsakenOffset;
@@ -87,7 +87,7 @@ public sealed class UmadP2FullAi : IScenarioAi<UmadP2FullState>
         ai.Move(cd + 148.4f, () => FirstWingsSafeSpots(state), jitter: 0.15f);
         ai.Move(cd + 152.4f, TrineCenterWaitSpots, jitter: 0.15f);
         ai.Move(cd + 158.05f, () => TrineAndDoubleWingsSpots(state), jitter: 0.1f, sprint: true);
-        ai.Move(cd + 163.0f, UltimateEmbraceSpots, jitter: 0.15f);
+        ai.Move(cd + 163.0f, () => UltimateEmbraceSpots(state.SecondUltimateEmbrace), jitter: 0.15f);
         ai.Move(cd + 174.0f, StormRaidwideStackSpots, jitter: 0.2f);
     }
 
@@ -269,11 +269,24 @@ public sealed class UmadP2FullAi : IScenarioAi<UmadP2FullState>
         return AiMove.Create(coords).NaturalOrder();
     }
 
-    private static IAiMove UltimateEmbraceSpots()
+    private static IAiMove UltimateEmbraceSpots(UltimateEmbraceMode mode)
     {
         var coords = new Vector2?[8];
-        coords[(int)PartyRole.MainTank] = new Vector2(-0.6f, -6.2f);
-        coords[(int)PartyRole.OffTank] = new Vector2(0.6f, -6.2f);
+        if (mode == UltimateEmbraceMode.MtSolo)
+        {
+            coords[(int)PartyRole.MainTank] = new Vector2(0f, -6.2f);
+            coords[(int)PartyRole.OffTank] = new Vector2(-1.8f, 4.5f);
+        }
+        else if (mode == UltimateEmbraceMode.StSolo)
+        {
+            coords[(int)PartyRole.MainTank] = new Vector2(-1.8f, 4.5f);
+            coords[(int)PartyRole.OffTank] = new Vector2(0f, -6.2f);
+        }
+        else
+        {
+            coords[(int)PartyRole.MainTank] = new Vector2(-0.6f, -6.2f);
+            coords[(int)PartyRole.OffTank] = new Vector2(0.6f, -6.2f);
+        }
         coords[(int)PartyRole.RegenHealer] = new Vector2(-1.5f, 5.8f);
         coords[(int)PartyRole.ShieldHealer] = new Vector2(1.5f, 5.8f);
         coords[(int)PartyRole.MeleeDpsA] = new Vector2(-1.6f, 4.6f);

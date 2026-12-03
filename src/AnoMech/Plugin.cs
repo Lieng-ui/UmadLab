@@ -9,6 +9,7 @@ using AnoMech.Core.Native.Implementations.Interop;
 using AnoMech.Core.Native.Implementations.Pointers;
 using AnoMech.Core.Native.Interfaces;
 using AnoMech.Multiplayer;
+using AnoMech.Scenarios;
 using AnoMech.Scenarios.Umad.FullEncounter;
 using AnoMech.Windows;
 using Dalamud.Game.Command;
@@ -91,6 +92,8 @@ public sealed class Plugin : IAsyncDalamudPlugin
             opcodeUpdater = new OpcodeUpdater();
             Game = new Game();
             UmadChain = new UmadEncounterChain(Game, msg => ChatGui.Print(msg));
+            ScenarioSettingsStore.Restore(Config, Game.Catalog);
+            ScenarioSettingsStore.RestoreChain(Config, UmadChain);
             UmadChainWindow = new UmadEncounterChainWindow(UmadChain);
             Practice = new PracticeLoop(Game);
             Multiplayer = new MultiplayerManager();
@@ -277,6 +280,8 @@ public sealed class Plugin : IAsyncDalamudPlugin
         catch (Exception e) { DiagnosticLog.Warn($"[Plugin] Game.Tick threw: {e}"); }
         try { UmadChain.Tick(fw->FrameDeltaTime); }
         catch (Exception e) { DiagnosticLog.Warn($"[Plugin] UmadChain.Tick threw: {e}"); }
+        try { ScenarioSettingsStore.CaptureIfChanged(Config, Game.Catalog, UmadChain); }
+        catch (Exception e) { DiagnosticLog.Warn($"[Plugin] Saving scenario settings threw: {e}"); }
 #if DEBUG
         try { DamageDebugWindow.Instance?.Tick(fw->FrameDeltaTime); }
         catch (Exception e) { DiagnosticLog.Warn($"[Plugin] DamageDebugWindow.Tick threw: {e}"); }

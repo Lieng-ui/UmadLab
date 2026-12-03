@@ -18,16 +18,26 @@ internal sealed class UmadP3FullBlackHoleAi
     private UmadP3BlackHoleState state = null!;
     private SimWorld world = null!;
     private PartyRole[] priorityRoles = null!;
+    private PartyRole chaosTank = PartyRole.MainTank;
+    private PartyRole exdeathTank = PartyRole.OffTank;
 
     private float timeOffset;
     private float At(float t) => timeOffset + t;
 
-    public void RunAt(UmadP3BlackHoleState stateParam, SimWorld worldParam, float timeOffsetParam, PartyRole[]? prioritySeats = null)
+    public void RunAt(
+        UmadP3BlackHoleState stateParam,
+        SimWorld worldParam,
+        float timeOffsetParam,
+        PartyRole[]? prioritySeats = null,
+        PartyRole chaosTankParam = PartyRole.MainTank,
+        PartyRole exdeathTankParam = PartyRole.OffTank)
     {
         timeOffset = timeOffsetParam;
         state = stateParam;
         world = worldParam;
         priorityRoles = prioritySeats is { Length: 8 } ? prioritySeats : stateParam.Roles.List.ToArray();
+        chaosTank = chaosTankParam;
+        exdeathTank = exdeathTankParam;
         assignedHole.Clear();
         setHoles.Clear();
         implosionChaos = null;
@@ -48,11 +58,11 @@ internal sealed class UmadP3FullBlackHoleAi
         ai.Move(At(18f), () => DodgeSlap(slapIndex: 0, kefkaIndex: 0));
 
         ai.Move(At(25f), StackCentre);
-        world.Events.Add(At(26.2f), () => GrabNewTether(tetherIndex: 0, playerIndex: 4));
+        world.Events.Add(At(26.2f), () => GrabNewTether(tetherIndex: 0, playerIndex: 4, holdUntil: At(31.8f)));
         ScheduleTetherRegrab(At(26.6f), At(28.2f), tetherIndex: 0, playerIndex: 4);
         world.Events.Add(At(28.2f), () => PullTether(playerIndex: 4));
-        world.Events.Add(At(32.4f), () => GrabNewTether(tetherIndex: 0, playerIndex: 4));
-        world.Events.Add(At(32.4f), () => GrabNewTether(tetherIndex: 1, playerIndex: 0));
+        world.Events.Add(At(32.4f), () => GrabNewTether(tetherIndex: 0, playerIndex: 4, holdUntil: At(38.8f)));
+        world.Events.Add(At(32.4f), () => GrabNewTether(tetherIndex: 1, playerIndex: 0, holdUntil: At(38.8f)));
         world.Events.Add(At(34.4f), () => PullTether(playerIndex: 4));
         world.Events.Add(At(34.4f), () => PullTether(playerIndex: 0));
 
@@ -69,17 +79,17 @@ internal sealed class UmadP3FullBlackHoleAi
 
         ai.Move(At(50.6f), () => DodgeSlap(slapIndex: 1, kefkaIndex: 1), sprint: true);
         ai.Move(At(56f), StackCentre);
-        world.Events.Add(At(58.1f), () => GrabNewTether(tetherIndex: 0, playerIndex: 4));
-        world.Events.Add(At(58.1f), () => GrabNewTether(tetherIndex: 1, playerIndex: 0));
-        world.Events.Add(At(58.1f), () => GrabNewTether(tetherIndex: 2, playerIndex: 3));
+        world.Events.Add(At(58.1f), () => GrabNewTether(tetherIndex: 0, playerIndex: 4, holdUntil: At(62.4f)));
+        world.Events.Add(At(58.1f), () => GrabNewTether(tetherIndex: 1, playerIndex: 0, holdUntil: At(67.5f)));
+        world.Events.Add(At(58.1f), () => GrabNewTether(tetherIndex: 2, playerIndex: 3, holdUntil: At(72.6f)));
         world.Events.Add(At(60.1f), () => PullTether(playerIndex: 4));
         world.Events.Add(At(60.1f), () => PullTether(playerIndex: 0));
         world.Events.Add(At(60.1f), () => PullTether(playerIndex: 3));
-        world.Events.Add(At(64f), () => GrabHandoffTether(tetherIndex: 0, playerIndex: 5, intercept: 2.5f));
-        world.Events.Add(At(65.5f), () => ReturnToMiddleWhenFree(playerIndex: 4));
+        world.Events.Add(At(62.95f), () => ReturnToMiddleWhenFree(playerIndex: 4, until: At(72.5f)));
+        world.Events.Add(At(64f), () => GrabHandoffTether(tetherIndex: 0, playerIndex: 5, intercept: 2.5f, holdUntil: At(72.6f)));
         world.Events.Add(At(66.2f), () => PullTether(playerIndex: 5));
-        world.Events.Add(At(69f), () => GrabHandoffTether(tetherIndex: 1, playerIndex: 1, intercept: 2.5f));
-        world.Events.Add(At(70.5f), () => ReturnToMiddleWhenFree(playerIndex: 0));
+        world.Events.Add(At(68.05f), () => ReturnToMiddleWhenFree(playerIndex: 0, until: At(72.8f)));
+        world.Events.Add(At(69f), () => GrabHandoffTether(tetherIndex: 1, playerIndex: 1, intercept: 2.5f, holdUntil: At(72.6f)));
         world.Events.Add(At(71.2f), () => PullTether(playerIndex: 1));
         ai.Move(At(73.1f), DodgeEdictAndLookUpon, sprint: true);
         ai.Move(At(79.6f), PullExdeathForSecondThunder, sprint: true);
@@ -91,30 +101,30 @@ internal sealed class UmadP3FullBlackHoleAi
             ScheduleThunderClearance(At(80.5f), At(84.2f), At(84.6f), At(87.5f), set2First, set2Second);
         }
         ai.Move(At(88f), StackCentre);
-        world.Events.Add(At(92.3f), () => GrabNewTether(tetherIndex: 0, playerIndex: 5));
-        world.Events.Add(At(92.3f), () => GrabNewTether(tetherIndex: 1, playerIndex: 1));
-        world.Events.Add(At(92.3f), () => GrabNewTether(tetherIndex: 2, playerIndex: 7));
+        world.Events.Add(At(92.3f), () => GrabNewTether(tetherIndex: 0, playerIndex: 5, holdUntil: At(96.7f)));
+        world.Events.Add(At(92.3f), () => GrabNewTether(tetherIndex: 1, playerIndex: 1, holdUntil: At(101.8f)));
+        world.Events.Add(At(92.3f), () => GrabNewTether(tetherIndex: 2, playerIndex: 7, holdUntil: At(106.9f)));
         world.Events.Add(At(94.3f), () => PullTether(playerIndex: 5));
         world.Events.Add(At(94.3f), () => PullTether(playerIndex: 1));
         world.Events.Add(At(94.3f), () => PullTether(playerIndex: 7));
-        world.Events.Add(At(98f), () => GrabHandoffTether(tetherIndex: 0, playerIndex: 6, intercept: 2.5f));
-        world.Events.Add(At(99.5f), () => ReturnToMiddleWhenFree(playerIndex: 5));
+        world.Events.Add(At(97.25f), () => ReturnToMiddleWhenFree(playerIndex: 5, until: At(108.5f)));
+        world.Events.Add(At(98f), () => GrabHandoffTether(tetherIndex: 0, playerIndex: 6, intercept: 2.5f, holdUntil: At(106.9f)));
         world.Events.Add(At(100.2f), () => PullTether(playerIndex: 6));
-        world.Events.Add(At(103f), () => GrabHandoffTether(tetherIndex: 1, playerIndex: 2, intercept: 2.5f));
-        world.Events.Add(At(104.5f), () => ReturnToMiddleWhenFree(playerIndex: 1));
+        world.Events.Add(At(102.35f), () => ReturnToMiddleWhenFree(playerIndex: 1, until: At(108.5f)));
+        world.Events.Add(At(103f), () => GrabHandoffTether(tetherIndex: 1, playerIndex: 2, intercept: 2.5f, holdUntil: At(106.9f)));
         world.Events.Add(At(105.2f), () => PullTether(playerIndex: 2));
 
-        world.Events.Add(At(109.5f), () => ReturnToMiddle(playerIndex: 7));
-        world.Events.Add(At(110.5f), () => ReturnToMiddle(playerIndex: 6));
-        world.Events.Add(At(111.5f), () => ReturnToMiddle(playerIndex: 2));
-        world.Events.Add(At(110f), () => AnchorMtForImplosion(kefkaIndex: 3));
+        world.Events.Add(At(108.5f), () => ReturnToMiddle(playerIndex: 7));
+        world.Events.Add(At(109.0f), () => ReturnToMiddle(playerIndex: 6));
+        world.Events.Add(At(109.5f), () => ReturnToMiddle(playerIndex: 2));
+        world.Events.Add(At(110.2f), () => AnchorMtForImplosion(kefkaIndex: 3));
 
         ai.Move(At(117f), () => DodgeImplosion(shockwaveIndex: 0, slapIndex: 2, slapKefkaIndex: 3), jitter: 0f, arrivalTime: At(119.09f));
         ai.Move(At(119.2f), () => DodgeImplosion(shockwaveIndex: 1, slapIndex: 2, slapKefkaIndex: 3), jitter: 0f, arrivalTime: At(121.11f));
         ai.Move(At(121.3f), () => DodgeSlap(slapIndex: 2, kefkaIndex: 3), sprint: true);
         ai.Move(At(124f), StackCentre);
-        world.Events.Add(At(125.9f), () => GrabNewTether(tetherIndex: 0, playerIndex: 6));
-        world.Events.Add(At(125.9f), () => GrabNewTether(tetherIndex: 1, playerIndex: 2));
+        world.Events.Add(At(125.9f), () => GrabNewTether(tetherIndex: 0, playerIndex: 6, holdUntil: At(130.2f)));
+        world.Events.Add(At(125.9f), () => GrabNewTether(tetherIndex: 1, playerIndex: 2, holdUntil: At(130.2f)));
         world.Events.Add(At(127.9f), () => PullTether(playerIndex: 6));
         world.Events.Add(At(127.9f), () => PullTether(playerIndex: 2));
         world.Events.Add(At(130.8f), () => GrabTether(tetherIndex: 0, playerIndex: 2));
@@ -149,17 +159,13 @@ internal sealed class UmadP3FullBlackHoleAi
 
     private IAiMove StackCentreTanksHoldBossesCentred()
     {
-        var mtSpot = BossCenterPullSpot(state.ScenarioObjects.Chaos, world.Party.Get(PartyRole.MainTank), 6.0f);
-        var stSpot = BossCenterPullSpot(state.ScenarioObjects.Exdeath, world.Party.Get(PartyRole.OffTank), 3.8f);
-        return AiMove.Create(
-            mtSpot,
-            stSpot,
-            new(0f, 0f),
-            new(0f, 0f),
-            new(0f, 0f),
-            new(0f, 0f),
-            new(0f, 0f),
-            new(0f, 0f)).NaturalOrder();
+        var chaosSpot = BossCenterPullSpot(state.ScenarioObjects.Chaos, world.Party.Get(chaosTank), 6.0f);
+        var exdeathSpot = BossCenterPullSpot(state.ScenarioObjects.Exdeath, world.Party.Get(exdeathTank), 3.8f);
+        var coords = new Vector2?[8];
+        for (var i = 0; i < 8; i++) coords[i] = Vector2.Zero;
+        coords[(int)chaosTank] = chaosSpot;
+        coords[(int)exdeathTank] = exdeathSpot;
+        return AiMove.Create(coords).NaturalOrder();
     }
 
     private static Vector2 BossCenterPullSpot(SimCharacter? boss, SimCharacter? tank, float fallbackStopDist)
@@ -177,17 +183,12 @@ internal sealed class UmadP3FullBlackHoleAi
 
     private IAiMove StackCentreAndRecenterChaos()
     {
-        var mtSpot = BossCenterPullSpot(state.ScenarioObjects.Chaos, world.Party.Get(PartyRole.MainTank), 6.0f);
-        mtSpot = world.Obstacles.ClampOutside(mtSpot, margin: 1.5f);
-        return AiMove.Create(
-            mtSpot,
-            new(0f, 0f),
-            new(0f, 0f),
-            new(0f, 0f),
-            new(0f, 0f),
-            new(0f, 0f),
-            new(0f, 0f),
-            new(0f, 0f)).NaturalOrder();
+        var chaosSpot = BossCenterPullSpot(state.ScenarioObjects.Chaos, world.Party.Get(chaosTank), 6.0f);
+        chaosSpot = world.Obstacles.ClampOutside(chaosSpot, margin: 1.5f);
+        var coords = new Vector2?[8];
+        for (var i = 0; i < 8; i++) coords[i] = Vector2.Zero;
+        coords[(int)chaosTank] = chaosSpot;
+        return AiMove.Create(coords).NaturalOrder();
     }
 
     private IAiMove DodgeSlap(int slapIndex, int kefkaIndex)
@@ -230,12 +231,16 @@ internal sealed class UmadP3FullBlackHoleAi
 
     private IAiMove PullExdeathOutForThunder()
     {
+        var coords = new Vector2?[8];
+        // 若拉小艾的T此时正牵着第1轮第2炮黑洞线（39.33s才结算），切勿在37.6s提前拉走以免扫穿人群；
+        // 39.4s 的 ResolveFirstThunder 会在黑洞炮结算后立即接管4暴雷走位
+        if (TetherHeldBy(world.Party.Get(exdeathTank)) is not null)
+            return AiMove.Create(coords).NaturalOrder();
         var exPos = state.ScenarioObjects.Exdeath is { } ex
             ? new Vector2(ex.Position.X, ex.Position.Z)
             : new Vector2(0f, 6f);
         var outDir = exPos.LengthSquared() > 1f ? Vector2.Normalize(exPos) : new Vector2(0f, 1f);
-        var coords = new Vector2?[8];
-        coords[(int)PartyRole.OffTank] = outDir * 14.5f;
+        coords[(int)exdeathTank] = outDir * 14.5f;
         return AiMove.Create(coords).NaturalOrder();
     }
 
@@ -245,8 +250,10 @@ internal sealed class UmadP3FullBlackHoleAi
             ? new Vector2(ex.Position.X, ex.Position.Z)
             : new Vector2(0f, 6f);
         var outDir = exPos.LengthSquared() > 1f ? Vector2.Normalize(exPos) : new Vector2(0f, 1f);
+        var (first, _) = ThunderIIIPlanning.Roles(state.ThunderSet1);
+        var otherTank = first == PartyRole.MainTank ? PartyRole.OffTank : PartyRole.MainTank;
         var coords = new Vector2?[8];
-        coords[(int)PartyRole.MainTank] = -outDir * 3.5f;
+        coords[(int)otherTank] = -outDir * 3.5f;
         return AiMove.Create(coords).NaturalOrder();
     }
 
@@ -257,8 +264,8 @@ internal sealed class UmadP3FullBlackHoleAi
             : new Vector2(0f, 6f);
         var outDir = exPos.LengthSquared() > 1f ? Vector2.Normalize(exPos) : new Vector2(0f, 1f);
         var coords = new Vector2?[8];
-        coords[(int)PartyRole.OffTank] = outDir * 11.2f;
-        coords[(int)PartyRole.MainTank] = -outDir * 3.0f;
+        coords[(int)exdeathTank] = outDir * 11.2f;
+        coords[(int)chaosTank] = -outDir * 3.0f;
         for (int i = 2; i < 8; i++)
             coords[i] = -outDir * 5.0f;
         return AiMove.Create(coords).NaturalOrder();
@@ -268,7 +275,7 @@ internal sealed class UmadP3FullBlackHoleAi
     {
         var (first, second) = ThunderIIIPlanning.Roles(state.ThunderSet2);
         if (second is not { } secondRole) return AiMove.Create().NaturalOrder();
-        if (first != PartyRole.OffTank || secondRole != PartyRole.MainTank)
+        if (first != exdeathTank || secondRole != chaosTank)
             return SwapSecondThunderTanks();
 
         var chaosPos = state.ScenarioObjects.Chaos is { } ch
@@ -279,18 +286,18 @@ internal sealed class UmadP3FullBlackHoleAi
             : new Vector2(0f, 7.4f);
         var diff = exPos - chaosPos;
         var dir = diff.LengthSquared() > 0.25f ? Vector2.Normalize(diff) : new Vector2(0f, 1f);
-        var mt = world.Party.Get(PartyRole.MainTank);
-        var chaosStop = (state.ScenarioObjects.Chaos?.HitboxRadius ?? 0f) + (mt?.HitboxRadius ?? 0f);
+        var ct = world.Party.Get(chaosTank);
+        var chaosStop = (state.ScenarioObjects.Chaos?.HitboxRadius ?? 0f) + (ct?.HitboxRadius ?? 0f);
         if (chaosStop < 1.0f) chaosStop = 6.0f;
-        var mtDist = MathF.Min(chaosStop - 0.35f, diff.Length());
-        var mtSpot = chaosPos + dir * mtDist;
-        var stSpot = exPos + dir * 10.5f;
-        if (stSpot.Length() > ArenaRadius - 1f)
-            stSpot = Vector2.Normalize(stSpot) * (ArenaRadius - 1f);
+        var ctDist = MathF.Min(chaosStop - 0.35f, diff.Length());
+        var ctSpot = chaosPos + dir * ctDist;
+        var etSpot = exPos + dir * 10.5f;
+        if (etSpot.Length() > ArenaRadius - 1f)
+            etSpot = Vector2.Normalize(etSpot) * (ArenaRadius - 1f);
 
         var coords = new Vector2?[8];
-        coords[(int)PartyRole.MainTank] = mtSpot;
-        coords[(int)PartyRole.OffTank] = stSpot;
+        coords[(int)chaosTank] = ctSpot;
+        coords[(int)exdeathTank] = etSpot;
         for (int i = 2; i < 8; i++)
             coords[i] = chaosPos - dir * 5.2f;
         return AiMove.Create(coords).NaturalOrder();
@@ -300,7 +307,7 @@ internal sealed class UmadP3FullBlackHoleAi
     {
         if (state.ScenarioObjects.Exdeath is not { } exdeath) return;
         var (first, _) = ThunderIIIPlanning.Roles(state.ThunderSet1);
-        if (world.Party.Get((int)first) is not { } firstMember || !firstMember.IsAlive()) return;
+        if (world.Party.Get((int)first) is not { } firstMember || !firstMember.IsAlive() || !world.Party.IsBotDriven(firstMember)) return;
         (firstMember as ISimPartyMember)?.UseSprint(3.5f);
         firstMember.Follow(exdeath, speed: AiManager.SprintSpeed);
     }
@@ -309,8 +316,9 @@ internal sealed class UmadP3FullBlackHoleAi
     {
         if (state.ScenarioObjects.Exdeath is not { } exdeath) return;
         var (first, _) = ThunderIIIPlanning.Roles(state.ThunderSet2);
-        if (world.Party.Get((int)first) is { } firstMember && firstMember.IsAlive())
-            firstMember.Follow(exdeath);
+        if (world.Party.Get((int)first) is not { } firstMember || !firstMember.IsAlive() || !world.Party.IsBotDriven(firstMember)) return;
+        (firstMember as ISimPartyMember)?.UseSprint(3.0f);
+        firstMember.Follow(exdeath, speed: AiManager.SprintSpeed);
     }
 
     private IAiMove SwapThunderTanks(ThunderIIIAssignment plan)
@@ -348,7 +356,8 @@ internal sealed class UmadP3FullBlackHoleAi
                 var seatClearRadius = ArenaRadius - 1f;
                 if (seat.LengthSquared() > seatClearRadius * seatClearRadius)
                     seat = seat.LengthSquared() > 1e-4f ? Vector2.Normalize(seat) * seatClearRadius : seat;
-                secondMember.MoveTo(new Vector3(seat.X, 0f, seat.Y));
+                if (world.Party.IsBotDriven(secondMember))
+                    secondMember.MoveTo(new Vector3(seat.X, 0f, seat.Y));
             }
         }
 
@@ -359,11 +368,11 @@ internal sealed class UmadP3FullBlackHoleAi
             {
                 var role = (PartyRole)i;
                 if (role == first || (second is { } sec && role == sec)) continue;
-                if (world.Party.Get(i) is not { } member || !member.IsAlive()) continue;
+                if (world.Party.Get(i) is not { } member || !member.IsAlive() || !world.Party.IsBotDriven(member)) continue;
                 var pos = new Vector2(member.Position.X, member.Position.Z);
                 var offset = pos - bossPos;
                 if (offset.LengthSquared() >= ThunderClearDistance * ThunderClearDistance) continue;
-                var dir = role == PartyRole.MainTank && bossPos.LengthSquared() > 1f
+                var dir = role == chaosTank && bossPos.LengthSquared() > 1f
                     ? Vector2.Normalize(-bossPos)
                     : (offset.LengthSquared() > 1e-4f ? Vector2.Normalize(offset) : new Vector2(1f, 0f));
                 var target = bossPos + dir * ThunderClearDistance;
@@ -398,6 +407,8 @@ internal sealed class UmadP3FullBlackHoleAi
 
         var s = margin - Vector2.Dot(bossPos, fwd);
         var target = s > 0f ? -fwd * s : Vector2.Zero;
+        if (target.Length() > ArenaRadius - 1.5f)
+            target = Vector2.Normalize(target) * (ArenaRadius - 1.5f);
         AnoMech.Core.DiagnosticLog.Info(
             $"[UmadP3BlackHoleAi] DodgeEdict: boss at ({bossPos.X:F1},{bossPos.Y:F1}) rot={boss.Rotation:F3} -> target ({target.X:F1},{target.Y:F1}).");
         return AiMove.All(target);
@@ -541,33 +552,41 @@ internal sealed class UmadP3FullBlackHoleAi
 
     private void AnchorMtObliqueToKefka(int kefkaIndex)
     {
-        var mt = world.Party.Get(PartyRole.MainTank);
-        if (mt is null) return;
+        var ct = world.Party.Get(chaosTank);
+        if (ct is null || !ct.IsAlive() || !world.Party.IsBotDriven(ct)) return;
         var spot = state.KefkaPosition[kefkaIndex].Rotate(1).Apply(new Vector3(0f, 0f, -4.2f));
-        mt.MoveTo(spot);
+        ct.MoveTo(spot);
     }
 
     private void AnchorMtForImplosion(int kefkaIndex)
     {
-        var mt = world.Party.Get(PartyRole.MainTank);
-        if (mt is null) return;
+        var ct = world.Party.Get(chaosTank);
+        if (ct is null || !ct.IsAlive() || !world.Party.IsBotDriven(ct)) return;
         var spot = state.KefkaPosition[kefkaIndex].Rotate(1).Apply(new Vector3(0f, 0f, -4.2f));
-        mt.MoveTo(spot);
+        ct.MoveTo(spot);
     }
 
-    private void ReturnToMiddle(int playerIndex) =>
-        world.Party.Get(priorityRoles[TetherSeat(playerIndex)])?.MoveTo(new Vector3(0f, 0f, 0f));
-
-    private void ReturnToMiddleWhenFree(int playerIndex, int retriesLeft = 8)
+    private void ReturnToMiddle(int playerIndex)
     {
-        var player = world.Party.Get(priorityRoles[TetherSeat(playerIndex)]);
-        if (player is null || !player.IsAlive()) return;
+        var seat = TetherSeat(playerIndex);
+        assignedHole[seat] = null;
+        var player = world.Party.Get(priorityRoles[seat]);
+        if (player is null || !player.IsAlive() || !world.Party.IsBotDriven(player)) return;
+        player.MoveTo(new Vector3(0f, 0f, 0f));
+    }
+
+    private void ReturnToMiddleWhenFree(int playerIndex, float until)
+    {
+        var seat = TetherSeat(playerIndex);
+        var player = world.Party.Get(priorityRoles[seat]);
+        if (player is null || !player.IsAlive() || !world.Party.IsBotDriven(player)) return;
         if (TetherHeldBy(player) is not null)
         {
-            if (retriesLeft > 0)
-                world.Events.Add(0.3f, () => ReturnToMiddleWhenFree(playerIndex, retriesLeft - 1));
+            if (world.Events.Elapsed < until)
+                world.Events.Add(0.2f, () => ReturnToMiddleWhenFree(playerIndex, until));
             return;
         }
+        assignedHole[seat] = null;
         (player as ISimPartyMember)?.UseSprint(3.0f);
         player.MoveTo(new Vector3(0f, 0f, 0f));
     }
@@ -638,29 +657,31 @@ internal sealed class UmadP3FullBlackHoleAi
         return d < 0f ? 0f : d;
     }
 
-    private void GrabNewTether(int tetherIndex, int playerIndex) => GrabNewTether(tetherIndex, playerIndex, world.Events.Elapsed, 0f);
+    private void GrabNewTether(int tetherIndex, int playerIndex, float? holdUntil = null)
+        => GrabNewTether(tetherIndex, playerIndex, world.Events.Elapsed, 0f, holdUntil);
 
-    private void GrabNewTether(int tetherIndex, int playerIndex, float dueAt, float waited)
+    private void GrabNewTether(int tetherIndex, int playerIndex, float dueAt, float waited, float? holdUntil)
     {
         var tethers = SortedTethers();
         var shown = tetherIndex < tethers.Count
                     && !tethers.Any(t => t.A is { } hole && setHoles.TryGetValue(hole, out var at) && at < dueAt);
         if (!shown && waited < NewSetMaxWaitSeconds)
         {
-            world.Events.Add(NewSetPollSeconds, () => GrabNewTether(tetherIndex, playerIndex, dueAt, waited + NewSetPollSeconds));
+            world.Events.Add(NewSetPollSeconds, () => GrabNewTether(tetherIndex, playerIndex, dueAt, waited + NewSetPollSeconds, holdUntil));
             return;
         }
         if (waited > 0f)
             AnoMech.Core.DiagnosticLog.Info($"[UmadP3BlackHoleAi] GrabTether: the new set showed {waited:F2}s after the grab was due{(shown ? "" : " -- gave up waiting")}.");
         if (GrabTether(tetherIndex, playerIndex)?.A is not { } hole) return;
         setHoles.TryAdd(hole, dueAt);
-        world.Events.Add(TetherRegrabInterval, () => HoldOnTo(hole, playerIndex, dueAt + 4.2f, 3f));
+        var until = holdUntil ?? (dueAt + 4.2f);
+        world.Events.Add(TetherRegrabInterval, () => HoldOnTo(hole, playerIndex, until, 3f));
     }
 
-    private void GrabHandoffTether(int tetherIndex, int playerIndex, float intercept)
+    private void GrabHandoffTether(int tetherIndex, int playerIndex, float intercept, float? holdUntil = null)
     {
         if (GrabTether(tetherIndex, playerIndex, intercept)?.A is not { } hole) return;
-        var until = world.Events.Elapsed + 3.5f;
+        var until = holdUntil ?? (world.Events.Elapsed + 3.5f);
         world.Events.Add(TetherRegrabInterval, () => HoldOnTo(hole, playerIndex, until, intercept));
     }
 
@@ -669,7 +690,7 @@ internal sealed class UmadP3FullBlackHoleAi
         var seat = TetherSeat(playerIndex);
         var player = world.Party.Get(priorityRoles[seat]);
         var tether = SortedTethers().FirstOrDefault(t => ReferenceEquals(t.A, hole));
-        if (player is null || !player.IsAlive() || tether is null || world.Events.Elapsed >= until) return;
+        if (player is null || !player.IsAlive() || !world.Party.IsBotDriven(player) || tether is null || world.Events.Elapsed >= until) return;
         if (!ReferenceEquals(assignedHole.GetValueOrDefault(seat), hole)) return;
         if (!ReferenceEquals(tether.B, player) && !player.IsIntercepting)
         {
@@ -698,8 +719,11 @@ internal sealed class UmadP3FullBlackHoleAi
         var bh = tether.A is { } a ? new Vector2(a.Position.X, a.Position.Z) : Vector2.Zero;
         var from = player is null ? "(no player)" : $"({player.Position.X:F1},{player.Position.Z:F1})";
         AnoMech.Core.DiagnosticLog.Info($"[UmadP3BlackHoleAi] GrabTether: {role} intercepting tetherIndex {tetherIndex} (black hole at ({bh.X:F1},{bh.Y:F1})) from {from}, margin={intercept}.");
-        (player as ISimPartyMember)?.UseSprint(3.0f);
-        player?.Intercept(tether, intercept);
+        if (player is not null && world.Party.IsBotDriven(player))
+        {
+            (player as ISimPartyMember)?.UseSprint(3.0f);
+            player.Intercept(tether, intercept);
+        }
         return tether;
     }
 
@@ -709,6 +733,7 @@ internal sealed class UmadP3FullBlackHoleAi
     {
         var seat = TetherSeat(playerIndex);
         var player = world.Party.Get(priorityRoles[seat]);
+        if (player is null || !player.IsAlive() || !world.Party.IsBotDriven(player)) return;
         var role = (player as ISimPartyMember)?.Role.ToString() ?? $"player#{seat}";
 
         var hole = assignedHole.GetValueOrDefault(seat);
@@ -740,7 +765,7 @@ internal sealed class UmadP3FullBlackHoleAi
     private void RegrabTetherIfLost(int tetherIndex, int playerIndex)
     {
         var player = world.Party.Get(priorityRoles[TetherSeat(playerIndex)]);
-        if (player is null || player.IsIntercepting || TetherHeldBy(player) is not null) return;
+        if (player is null || !world.Party.IsBotDriven(player) || player.IsIntercepting || TetherHeldBy(player) is not null) return;
         GrabTether(tetherIndex, playerIndex);
     }
 

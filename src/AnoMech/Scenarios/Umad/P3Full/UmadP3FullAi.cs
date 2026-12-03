@@ -54,25 +54,26 @@ public sealed class UmadP3FullAi : IScenarioAi<UmadP3FullState>
         ai.Move(cd + T0 + LcBase + 17.5f, StackForCyclones, arrivalTime: cd + T0 + LcBase + 19.6f);
         ai.Move(cd + T0 + LcBase + 20.15f, LimitCutChargeSpots, jitter: 0.08f, sprint: true);
 
-        ai.Move(cd + T0 + LcBase + 32.7f, PostLcThunderClear, arrivalTime: cd + T0 + LcBase + 37.5f);
-        world.Events.Add(cd + T0 + LcBase + 33.6f, MainTankOntoExdeath);
-        ai.Move(cd + T0 + LcBase + 38.9f, SwapPostLcThunderTanks, arrivalTime: cd + T0 + LcBase + 41.2f);
-        SchedulePostLcThunderClearance(cd + T0 + LcBase + 36.5f, cd + T0 + LcBase + 38.9f, cd + T0 + LcBase + 42.2f);
-        ai.Move(cd + T0 + LcBase + 43.0f, PostLcDecisiveSpots, jitter: 0.15f);
-        ai.Move(cd + T0 + LcBase + 50.0f, PostLcThunderClear, arrivalTime: cd + T0 + LcBase + 54.8f);
-        world.Events.Add(cd + T0 + LcBase + 50.9f, MainTankOntoExdeath);
-        ai.Move(cd + T0 + LcBase + 56.15f, SwapPostLcThunderTanks, arrivalTime: cd + T0 + LcBase + 58.4f);
-        SchedulePostLcThunderClearance(cd + T0 + LcBase + 53.8f, cd + T0 + LcBase + 56.15f, cd + T0 + LcBase + 59.5f);
-        blackHoleAi.RunAt(state.BlackHole, world, cd + T0 + UmadP3FullScenario.BlackHoleBaseSec, state.BuildBlackHolePrioritySeats());
+        ai.Move(cd + T0 + LcBase + 32.7f, () => PostLcThunderClear(state.Thunder2FirstTank, state.Thunder2SecondTank), arrivalTime: cd + T0 + LcBase + 37.5f);
+        world.Events.Add(cd + T0 + LcBase + 33.6f, () => TankOntoExdeath(state.Thunder2FirstTank));
+        ai.Move(cd + T0 + LcBase + 38.9f, () => SwapPostLcThunderTanks(state.Thunder2FirstTank, state.Thunder2SecondTank), arrivalTime: cd + T0 + LcBase + 41.2f);
+        SchedulePostLcThunderClearance(cd + T0 + LcBase + 36.5f, cd + T0 + LcBase + 38.9f, cd + T0 + LcBase + 42.2f, state.Thunder2FirstTank, state.Thunder2SecondTank);
+        ai.Move(cd + T0 + LcBase + 42.4f, PostLcDecisiveSpots, jitter: 0.12f, sprint: true);
+        ai.Move(cd + T0 + LcBase + 43.55f, PostLcDecisiveSpots, jitter: 0.08f, sprint: true);
+        ai.Move(cd + T0 + LcBase + 50.0f, () => PostLcThunderClear(state.Thunder3FirstTank, state.Thunder3SecondTank), arrivalTime: cd + T0 + LcBase + 54.8f);
+        world.Events.Add(cd + T0 + LcBase + 50.9f, () => TankOntoExdeath(state.Thunder3FirstTank));
+        ai.Move(cd + T0 + LcBase + 56.15f, () => SwapPostLcThunderTanks(state.Thunder3FirstTank, state.Thunder3SecondTank), arrivalTime: cd + T0 + LcBase + 58.4f);
+        SchedulePostLcThunderClearance(cd + T0 + LcBase + 53.8f, cd + T0 + LcBase + 56.15f, cd + T0 + LcBase + 59.5f, state.Thunder3FirstTank, state.Thunder3SecondTank);
+        blackHoleAi.RunAt(state.BlackHole, world, cd + T0 + UmadP3FullScenario.BlackHoleBaseSec, state.BuildBlackHolePrioritySeats(), state.Decisive2ChaosTank, state.Decisive2ExdeathTank);
     }
 
     private static Vector2 Flat(Vector3 v) => new(v.X, v.Z);
 
-    private static IAiMove OpenerPrepSpots()
+    private IAiMove OpenerPrepSpots()
     {
         var coords = new Vector2?[8];
-        coords[(int)PartyRole.OffTank] = new Vector2(-12.0f, 0.0f);
-        coords[(int)PartyRole.MainTank] = new Vector2(12.0f, 0.0f);
+        coords[(int)state.Decisive1ChaosTank] = new Vector2(-12.0f, 0.0f);
+        coords[(int)state.Decisive1ExdeathTank] = new Vector2(12.0f, 0.0f);
         coords[(int)PartyRole.RegenHealer] = new Vector2(4.0f, 1.0f);
         coords[(int)PartyRole.ShieldHealer] = new Vector2(-5.5f, 2.0f);
         coords[(int)PartyRole.MeleeDpsA] = new Vector2(-7.5f, 1.0f);
@@ -82,11 +83,11 @@ public sealed class UmadP3FullAi : IScenarioAi<UmadP3FullState>
         return AiMove.Create(coords).NaturalOrder();
     }
 
-    private static IAiMove DecisiveBattleSpots()
+    private IAiMove DecisiveBattleSpots()
     {
         var coords = new Vector2?[8];
-        coords[(int)PartyRole.OffTank] = new Vector2(-14.0f, 0.0f);
-        coords[(int)PartyRole.MainTank] = new Vector2(5.0f, 0.0f);
+        coords[(int)state.Decisive1ChaosTank] = new Vector2(-14.0f, 0.0f);
+        coords[(int)state.Decisive1ExdeathTank] = new Vector2(5.0f, 0.0f);
         coords[(int)PartyRole.RegenHealer] = new Vector2(4.0f, 0.5f);
         coords[(int)PartyRole.ShieldHealer] = new Vector2(-5.5f, 2.0f);
         coords[(int)PartyRole.MeleeDpsA] = new Vector2(-8.0f, 0.8f);
@@ -96,11 +97,11 @@ public sealed class UmadP3FullAi : IScenarioAi<UmadP3FullState>
         return AiMove.Create(coords).NaturalOrder();
     }
 
-    private static IAiMove BowelsCenterSpots()
+    private IAiMove BowelsCenterSpots()
     {
         var coords = new Vector2?[8];
-        coords[(int)PartyRole.OffTank] = new Vector2(4.8f, -0.4f);
-        coords[(int)PartyRole.MainTank] = new Vector2(-5.0f, 0.4f);
+        coords[(int)state.Decisive1ChaosTank] = new Vector2(4.8f, -0.4f);
+        coords[(int)state.Decisive1ExdeathTank] = new Vector2(-5.0f, 0.4f);
         coords[(int)PartyRole.RegenHealer] = new Vector2(2.0f, 2.0f);
         coords[(int)PartyRole.ShieldHealer] = new Vector2(-2.0f, 2.0f);
         coords[(int)PartyRole.MeleeDpsA] = new Vector2(-2.5f, -2.5f);
@@ -113,8 +114,8 @@ public sealed class UmadP3FullAi : IScenarioAi<UmadP3FullState>
     private IAiMove PullExdeathAndPreShortSpots()
     {
         var coords = BuildCheeseDebuffCoords();
-        coords[(int)PartyRole.OffTank] = OnCircle2(SpotHeading(state.FireSpot), 15.8f);
-        coords[(int)PartyRole.MainTank] = OnCircle2(SpotHeading(state.WaterSpot), 17.5f);
+        coords[(int)state.Decisive1ChaosTank] = OnCircle2(SpotHeading(state.FireSpot), 15.8f);
+        coords[(int)state.Decisive1ExdeathTank] = OnCircle2(SpotHeading(state.WaterSpot), 17.5f);
         return AiMove.Create(coords).NaturalOrder();
     }
 
@@ -149,7 +150,7 @@ public sealed class UmadP3FullAi : IScenarioAi<UmadP3FullState>
             : OnCircle2(SpotHeading(state.WaterSpot), 11.4f);
         var safeSpot = OnCircle2(SpotHeading(state.FireSpot), 15.2f);
         foreach (var role in Enum.GetValues<PartyRole>())
-            coords[(int)role] = role == PartyRole.MainTank ? tbSpot : safeSpot;
+            coords[(int)role] = role == state.Thunder1SoloTank ? tbSpot : safeSpot;
         return AiMove.Create(coords).NaturalOrder();
     }
 
@@ -160,7 +161,7 @@ public sealed class UmadP3FullAi : IScenarioAi<UmadP3FullState>
         var anchor = OnCircle2(fHead, 10.5f);
         var mtSpot = OnCircle2(fHead + 15f * MathF.PI / 180f, 15.5f);
         foreach (var role in Enum.GetValues<PartyRole>())
-            coords[(int)role] = role == PartyRole.OffTank ? mtSpot : anchor;
+            coords[(int)role] = role == state.Decisive1ChaosTank ? mtSpot : anchor;
         return AiMove.Create(coords).NaturalOrder();
     }
 
@@ -219,8 +220,8 @@ public sealed class UmadP3FullAi : IScenarioAi<UmadP3FullState>
     private IAiMove PreLimitCutStackSpots()
     {
         var coords = new Vector2?[8];
-        coords[(int)PartyRole.OffTank] = OnCircle2(Hold, 14.5f) - OnCircle2(Hold + MathF.PI / 2f, 1.5f);
-        coords[(int)PartyRole.MainTank] = OnCircle2(Hold, 17.2f) + OnCircle2(Hold + MathF.PI / 2f, 1.8f);
+        coords[(int)state.Decisive1ChaosTank] = OnCircle2(Hold, 14.5f) - OnCircle2(Hold + MathF.PI / 2f, 1.5f);
+        coords[(int)state.Decisive1ExdeathTank] = OnCircle2(Hold, 17.2f) + OnCircle2(Hold + MathF.PI / 2f, 1.8f);
         for (var slot = 2; slot < 8; slot++)
             coords[slot] = VacuumStackSpot(slot);
         return AiMove.Create(coords).NaturalOrder();
@@ -280,16 +281,16 @@ public sealed class UmadP3FullAi : IScenarioAi<UmadP3FullState>
         return AiMove.Create(coords).NaturalOrder();
     }
 
-    private IAiMove PostLcThunderClear()
+    private IAiMove PostLcThunderClear(PartyRole firstTank, PartyRole secondTank)
     {
         var coords = new Vector2?[8];
         var exPos = state.Objects.Exdeath is { } ex
             ? Flat(ex.Position)
-            : (world.Party.Get(PartyRole.MainTank) is { } mt ? Flat(mt.Position) : OnCircle2(Hold, 8.0f));
+            : (world.Party.Get(firstTank) is { } ft ? Flat(ft.Position) : OnCircle2(Hold, 8.0f));
         var toCenter = exPos.LengthSquared() > 1f ? Vector2.Normalize(-exPos) : new Vector2(0f, 1f);
-        var stStandby = exPos + toCenter * 10.5f;
-        if (stStandby.Length() > 17.5f) stStandby = Vector2.Normalize(stStandby) * 17.5f;
-        coords[(int)PartyRole.OffTank] = stStandby;
+        var standby = exPos + toCenter * 10.5f;
+        if (standby.Length() > 17.5f) standby = Vector2.Normalize(standby) * 17.5f;
+        coords[(int)secondTank] = standby;
         for (var slot = 2; slot < 8; slot++)
         {
             var baseSpot = exPos + toCenter * 11.5f;
@@ -300,29 +301,29 @@ public sealed class UmadP3FullAi : IScenarioAi<UmadP3FullState>
         return AiMove.Create(coords).NaturalOrder();
     }
 
-    private void MainTankOntoExdeath()
+    private void TankOntoExdeath(PartyRole firstTank)
     {
         if (state.Objects.Exdeath is not { } exdeath) return;
-        if (world.Party.Get(PartyRole.MainTank) is { } st && st.IsAlive()) st.Follow(exdeath);
+        if (world.Party.Get(firstTank) is { } tank && tank.IsAlive()) tank.Follow(exdeath);
     }
 
-    private IAiMove SwapPostLcThunderTanks()
+    private IAiMove SwapPostLcThunderTanks(PartyRole firstTank, PartyRole secondTank)
     {
-        var a = world.Party.Get(PartyRole.MainTank);
-        var b = world.Party.Get(PartyRole.OffTank);
+        var a = world.Party.Get(firstTank);
+        var b = world.Party.Get(secondTank);
         if (a is null || b is null) return AiMove.Create().NaturalOrder();
         var coords = new Vector2?[8];
-        coords[(int)PartyRole.OffTank] = Flat(a.Position);
-        coords[(int)PartyRole.MainTank] = Flat(b.Position);
+        coords[(int)secondTank] = Flat(a.Position);
+        coords[(int)firstTank] = Flat(b.Position);
         return AiMove.Create(coords).NaturalOrder();
     }
 
-    private void SchedulePostLcThunderClearance(float fromTime, float swapTime, float toTime)
+    private void SchedulePostLcThunderClearance(float fromTime, float swapTime, float toTime, PartyRole firstTank, PartyRole secondTank)
     {
         for (var t = fromTime; t < swapTime; t += ThunderClearanceInterval)
-            world.Events.Add(t, () => EnforceThunderClearanceOnce(PartyRole.MainTank, PartyRole.OffTank));
+            world.Events.Add(t, () => EnforceThunderClearanceOnce(firstTank, secondTank));
         for (var t = swapTime; t <= toTime; t += ThunderClearanceInterval)
-            world.Events.Add(t, () => EnforceThunderClearanceOnce(PartyRole.OffTank, null));
+            world.Events.Add(t, () => EnforceThunderClearanceOnce(secondTank, null));
     }
 
     private void EnforceThunderClearanceOnce(PartyRole first, PartyRole? second)
@@ -371,11 +372,36 @@ public sealed class UmadP3FullAi : IScenarioAi<UmadP3FullState>
     {
         var chaosPos = state.Objects.Chaos is { } ch ? Flat(ch.Position) : OnCircle2(Hold, 6.0f);
         var exdeathPos = state.Objects.Exdeath is { } ex ? Flat(ex.Position) : OnCircle2(Hold + MathF.PI / 2f, 6.0f);
+        if (chaosPos.Length() > 17.5f) chaosPos = Vector2.Normalize(chaosPos) * 17.5f;
+
+        // 决战判定为“最靠近卡奥斯的4人拿A(卡奥斯)buff，其余4人拿B(小艾)buff”：
+        // 卡奥斯侧4人紧贴卡奥斯，小艾侧4人确保至少远离卡奥斯 10~11.5y，避免2暴雷把双Boss拉近后拿错buff
+        Vector2 exdeathSideSpot;
+        var diff = exdeathPos - chaosPos;
+        if (diff.LengthSquared() >= 100f)
+        {
+            exdeathSideSpot = exdeathPos.Length() > 17.5f ? Vector2.Normalize(exdeathPos) * 17.5f : exdeathPos;
+        }
+        else
+        {
+            var awayDir = diff.LengthSquared() > 0.25f
+                ? Vector2.Normalize(diff)
+                : (chaosPos.LengthSquared() > 0.25f ? Vector2.Normalize(-chaosPos) : new Vector2(0f, 1f));
+            exdeathSideSpot = chaosPos + awayDir * 11.5f;
+            if (exdeathSideSpot.Length() > 17.5f)
+            {
+                var toCenterDir = chaosPos.LengthSquared() > 0.25f ? Vector2.Normalize(-chaosPos) : new Vector2(0f, 1f);
+                exdeathSideSpot = chaosPos + toCenterDir * 11.5f;
+                if (exdeathSideSpot.Length() > 17.5f)
+                    exdeathSideSpot = Vector2.Normalize(exdeathSideSpot) * 17.5f;
+            }
+        }
+
         var coords = new Vector2?[8];
         foreach (var role in Enum.GetValues<PartyRole>())
         {
-            var isChaosSide = role is PartyRole.MainTank or PartyRole.ShieldHealer or PartyRole.MeleeDpsA or PartyRole.MeleeDpsB;
-            coords[(int)role] = isChaosSide ? chaosPos : exdeathPos;
+            var isChaosSide = role == state.Decisive2ChaosTank || role is PartyRole.ShieldHealer or PartyRole.MeleeDpsA or PartyRole.MeleeDpsB;
+            coords[(int)role] = isChaosSide ? chaosPos : exdeathSideSpot;
         }
         return AiMove.Create(coords).NaturalOrder();
     }

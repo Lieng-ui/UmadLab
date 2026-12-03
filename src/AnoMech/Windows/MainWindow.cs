@@ -715,7 +715,7 @@ public unsafe class MainWindow : Window, IDisposable
         if (!ImGui.IsItemHovered()) return;
         ImGui.BeginTooltip();
         if (!enabled)
-            ImGui.TextUnformatted("在设置里勾选「ACT / 宝宝椅桥接 (Endpoint)」即可启用。");
+            ImGui.TextUnformatted("在设置里勾选「宝宝椅桥接 (Endpoint)」即可启用。");
         else if (connected)
             ImGui.TextUnformatted($"已连通 Triggernometry，已发送 {AnoMech.Core.Game.ActLogBridge.SentCount} 行。");
         else

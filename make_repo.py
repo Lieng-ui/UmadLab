@@ -29,7 +29,7 @@ PLUGIN = {
         " Spawns fake party members and bosses client-side so you can practice raid mechanics without a full party."
     ),
     "InternalName": "UmadLab",
-    "AssemblyVersion": "0.2.2.0",
+    "AssemblyVersion": "0.2.3.0",
     "RepoUrl": "https://github.com/Lieng-ui/UmadLab",
     "ApplicableVersion": "any",
     "Tags": ["umad", "ultimate", "practice", "simulator", "kefka"],

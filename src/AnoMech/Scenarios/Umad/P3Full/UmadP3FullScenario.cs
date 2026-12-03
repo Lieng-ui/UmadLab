@@ -295,8 +295,8 @@ public sealed class UmadP3FullScenario : IScenario
         AtCombat(3.14f, ResolveDecisiveBattle);
         AtCombat(3.40f, () =>
         {
-            chaos?.Follow(party.Get(PartyRole.OffTank));
-            exdeath?.Follow(party.Get(PartyRole.MainTank));
+            chaos?.Follow(party.Get(state.Decisive1ChaosTank));
+            exdeath?.Follow(party.Get(state.Decisive1ExdeathTank));
         });
         AtCombat(4.36f, () => kefka?.Cast(ActionId.KefkaRest, animationLock: 2.1f));
 
@@ -306,8 +306,8 @@ public sealed class UmadP3FullScenario : IScenario
             43.78f, 46.81f, 49.84f, 52.87f, 55.90f, 68.00f, 71.03f, 74.06f, 77.09f,
             89.03f, 92.06f, 97.12f, 100.15f, 103.17f, 108.25f, 111.27f, 114.30f
         })
-            AtCombat(at, () => chaos?.Cast(UmadActions.ChaosAutoAttack, party.Get(PartyRole.OffTank)));
-        AtCombat(120.34f, () => chaos?.Cast(UmadActions.ChaosAutoAttack, party.Get(PartyRole.MainTank)));
+            AtCombat(at, () => chaos?.Cast(UmadActions.ChaosAutoAttack, party.Get(state.Decisive1ChaosTank)));
+        AtCombat(120.34f, () => chaos?.Cast(UmadActions.ChaosAutoAttack, party.Get(state.Decisive2ChaosTank)));
 
         foreach (var at in new[]
         {
@@ -315,9 +315,9 @@ public sealed class UmadP3FullScenario : IScenario
             65.59f, 68.62f, 71.65f, 74.68f, 77.71f,
             91.34f, 97.43f, 100.46f, 103.49f, 112.56f
         })
-            AtCombat(at, () => exdeath?.Cast(UmadActions.ExdeathAutoAttack, party.Get(PartyRole.MainTank)));
+            AtCombat(at, () => exdeath?.Cast(UmadActions.ExdeathAutoAttack, party.Get(state.Decisive1ExdeathTank)));
         foreach (var at in new[] { 118.61f, 121.63f })
-            AtCombat(at, () => exdeath?.Cast(UmadActions.ExdeathAutoAttack, party.Get(PartyRole.OffTank)));
+            AtCombat(at, () => exdeath?.Cast(UmadActions.ExdeathAutoAttack, party.Get(state.Decisive2ExdeathTank)));
 
         AtCombat(17.55f, () => chaos?.Cast(UmadActions.BowelsOfAgony));
         AtCombat(22.54f, ResolveBowelsOfAgony);
@@ -335,7 +335,7 @@ public sealed class UmadP3FullScenario : IScenario
         AtCombat(45.85f, () => exdeath?.Cast(ActionId.ThunderIII_Cast, animationLock: 3.1f));
         AtCombat(50.92f, () => ResolveThunderTb(requireSwap: false));
         AtCombat(53.95f, () => ResolveThunderTb(requireSwap: false));
-        AtCombat(54.50f, () => exdeath?.Follow(party.Get(PartyRole.MainTank)));
+        AtCombat(54.50f, () => exdeath?.Follow(party.Get(state.Decisive1ExdeathTank)));
 
         AtCombat(58.68f, () => kefka?.Cast(ActionId.KefkaTransform, animationLock: 3.1f));
         AtCombat(62.73f, () =>
@@ -357,7 +357,7 @@ public sealed class UmadP3FullScenario : IScenario
             AtCombat(64.50f, () => chaos?.CastFromHelper(UmadActions.ImplosionShockwave, at: implosionFrom.AddToRotation(rotAdj)));
             AtCombat(66.50f, () => chaos?.CastFromHelper(UmadActions.ImplosionShockwave, at: implosionFrom.AddToRotation(rotAdj + MathF.PI / 2f)));
         }
-        AtCombat(67.20f, () => chaos?.Follow(party.Get(PartyRole.OffTank)));
+        AtCombat(67.20f, () => chaos?.Follow(party.Get(state.Decisive1ChaosTank)));
 
         AtCombat(68.66f, () => ResolveElementDebuffs(isShort: false));
         AtCombat(69.68f, () => ResolveElementCrystal(isShort: false));
@@ -387,7 +387,7 @@ public sealed class UmadP3FullScenario : IScenario
         }
 
         AtLc(14.799f, ChaosLands);
-        AtLc(17.56f, () => exdeath?.Follow(party.Get(PartyRole.MainTank)));
+        AtLc(17.56f, () => exdeath?.Follow(party.Get(state.Decisive1ExdeathTank)));
         AtLc(18.83f, AttachNumbers);
         AtLc(20.934f, () => windCrystal?.Despawn());
         AtLc(21.379f, () =>
@@ -417,7 +417,7 @@ public sealed class UmadP3FullScenario : IScenario
         AtLc(33.49f, () => exdeath?.Cast(ActionId.ThunderIII_Cast, animationLock: 3.1f));
         AtLc(38.57f, () => ResolveThunderTb(requireSwap: true));
         AtLc(41.60f, () => ResolveThunderTb(requireSwap: true));
-        AtLc(42.10f, () => exdeath?.Follow(party.Get(PartyRole.MainTank)));
+        AtLc(42.10f, () => exdeath?.Follow(party.Get(state.Decisive1ExdeathTank)));
 
         AtLc(43.30f, () =>
         {
@@ -432,8 +432,8 @@ public sealed class UmadP3FullScenario : IScenario
         AtLc(46.49f, ResolveDecisiveBattle);
         AtLc(46.69f, () =>
         {
-            chaos?.Follow(party.Get(PartyRole.MainTank));
-            exdeath?.Follow(party.Get(PartyRole.OffTank));
+            chaos?.Follow(party.Get(state.Decisive2ChaosTank));
+            exdeath?.Follow(party.Get(state.Decisive2ExdeathTank));
         });
         AtLc(50.581f, () => kefka?.PlayActionTimeline(ActionTimelineId.WarpEnd));
         AtLc(50.746f, () =>
@@ -443,7 +443,7 @@ public sealed class UmadP3FullScenario : IScenario
         });
         AtLc(55.83f, () => ResolveThunderTb(requireSwap: true));
         AtLc(58.86f, () => ResolveThunderTb(requireSwap: true));
-        AtLc(59.40f, () => exdeath?.Follow(party.Get(PartyRole.OffTank)));
+        AtLc(59.40f, () => exdeath?.Follow(party.Get(state.Decisive2ExdeathTank)));
     }
 
     private void ScheduleBlackHoleAndStomp()
@@ -504,19 +504,19 @@ public sealed class UmadP3FullScenario : IScenario
         AtBh(16.30f, () => bh.Roles.Get(3)?.RemoveStatus(StatusId.Accretion));
         AtBh(17.32f, () => chaos?.CastFromHelper(UmadActions.EarthquakeCleanse, bh.Roles.Get(3), at: CleanseSpot));
 
-        // Hold Chaos centred through waves 1-3 when MT is a bot (matching clear logs); release for Wave 4 LookUponSplit
+        // Hold Chaos centred through waves 1-3 when the Chaos tank is a bot (matching clear logs); release for Wave 4 LookUponSplit
         AtBh(14.0f, () =>
         {
-            if (party.PlayerRole == PartyRole.MainTank) return;
+            if (party.PlayerRole == state.Decisive2ChaosTank) return;
             chaos?.Follow();
-            if (party.Get(PartyRole.MainTank) is { } mt) chaos?.Face(mt);
+            if (party.Get(state.Decisive2ChaosTank) is { } chaosTank) chaos?.Face(chaosTank);
         });
         AtBh(113.0f, () =>
         {
-            if (party.PlayerRole == PartyRole.MainTank) return;
-            if (party.Get(PartyRole.MainTank) is { } mt) chaos?.Face(mt);
+            if (party.PlayerRole == state.Decisive2ChaosTank) return;
+            if (party.Get(state.Decisive2ChaosTank) is { } chaosTank) chaos?.Face(chaosTank);
         });
-        AtBh(133.5f, () => chaos?.Follow(party.Get(PartyRole.MainTank)));
+        AtBh(133.5f, () => chaos?.Follow(party.Get(state.Decisive2ChaosTank)));
 
         // Chaos autos & casts during Black Hole + Stomp-a-Mole
         foreach (var at in new[]
@@ -524,7 +524,7 @@ public sealed class UmadP3FullScenario : IScenario
             12.07f, 15.09f, 18.13f, 21.16f, 24.19f, 27.22f, 30.25f, 33.29f, 36.34f, 39.37f, 42.41f,
             53.48f, 56.51f, 59.54f, 80.90f, 83.94f, 86.97f, 90.00f, 93.02f, 124.41f, 141.47f, 144.50f, 152.53f, 155.57f
         })
-            AtBh(at, () => chaos?.Cast(UmadActions.ChaosAutoAttack, party.Get(PartyRole.MainTank)));
+            AtBh(at, () => chaos?.Cast(UmadActions.ChaosAutoAttack, party.Get(state.Decisive2ChaosTank)));
 
         AtBh(32.40f, () => chaos?.Cast(ActionId.Aetherlink_Chaos, animationLock: 3.1f));
         ScheduleBhEdict(45.58f);
@@ -584,7 +584,7 @@ public sealed class UmadP3FullScenario : IScenario
             44.37f, 47.41f, 50.45f, 53.48f, 56.51f, 59.54f, 77.78f,
             85.85f, 88.89f, 91.91f, 122.45f, 125.48f, 141.51f, 150.66f, 153.69f
         })
-            AtBh(at, () => exdeath?.Cast(UmadActions.ExdeathAutoAttack, party.Get(PartyRole.OffTank)));
+            AtBh(at, () => exdeath?.Cast(UmadActions.ExdeathAutoAttack, party.Get(state.Decisive2ExdeathTank)));
 
         AtBh(22.18f, () => exdeath?.Cast(ActionId.BlackHole, animationLock: 3.1f));
         AtBh(32.40f, () => exdeath?.Cast(ActionId.Aetherlink_Exdeath, animationLock: 3.1f));
@@ -740,8 +740,8 @@ public sealed class UmadP3FullScenario : IScenario
 
         for (var t = bigBangAt + 3.10f; t < chaosKillAt - 0.5f; t += 3.03f)
         {
-            AtCombat(t, () => chaos?.Cast(UmadActions.ChaosAutoAttack, party.Get(PartyRole.MainTank)));
-            AtCombat(t + 0.35f, () => exdeath?.Cast(UmadActions.ExdeathAutoAttack, party.Get(PartyRole.OffTank)));
+            AtCombat(t, () => chaos?.Cast(UmadActions.ChaosAutoAttack, party.Get(state.Decisive2ChaosTank)));
+            AtCombat(t + 0.35f, () => exdeath?.Cast(UmadActions.ExdeathAutoAttack, party.Get(state.Decisive2ExdeathTank)));
         }
 
         AtCombat(chaosKillAt, () =>
@@ -785,10 +785,10 @@ public sealed class UmadP3FullScenario : IScenario
         AtBh(bhTime, () => chaos?.Cast(UmadActions.DamningEdict));
         AtBh(bhTime + 6.0f, () =>
         {
-            if (party.PlayerRole == PartyRole.MainTank)
-                chaos?.Follow(party.Get(PartyRole.MainTank));
-            else if (party.Get(PartyRole.MainTank) is { } mt)
-                chaos?.Face(mt);
+            if (party.PlayerRole == state.Decisive2ChaosTank)
+                chaos?.Follow(party.Get(state.Decisive2ChaosTank));
+            else if (party.Get(state.Decisive2ChaosTank) is { } chaosTank)
+                chaos?.Face(chaosTank);
         });
     }
 
@@ -797,7 +797,7 @@ public sealed class UmadP3FullScenario : IScenario
         AtBh(bhTime - 0.2f, () => exdeath?.Follow());
         AtBh(bhTime, () => ResolveThunderTb(requireSwap));
         AtBh(bhTime + 3.0f, () => ResolveThunderTb(requireSwap));
-        AtBh(bhTime + 3.5f, () => exdeath?.Follow(party.Get(PartyRole.OffTank)));
+        AtBh(bhTime + 3.5f, () => exdeath?.Follow(party.Get(state.Decisive2ExdeathTank)));
     }
 
     private void ScheduleSlapAttack(float bhTime, int slapIndex, int kefkaIndex, int row)
@@ -904,7 +904,7 @@ public sealed class UmadP3FullScenario : IScenario
         if (chaos is null || exdeath is null) return;
         var ordered = party.ActiveMembers()
             .Where(m => m.IsAlive())
-            .OrderBy(m => Vector3.DistanceSquared(m.Position, chaos.Position) - Vector3.DistanceSquared(m.Position, exdeath.Position))
+            .OrderBy(m => Vector3.DistanceSquared(m.Position, chaos.Position))
             .ToList();
         for (var i = 0; i < ordered.Count; i++)
             ordered[i].AddStatus(i < 4 ? StatusId.EpicHero : StatusId.FatedHero);
@@ -1026,7 +1026,7 @@ public sealed class UmadP3FullScenario : IScenario
     {
         if (chaos is null) return;
         chaos.SetPosition(new Placement(umbraImpact, chaos.Rotation));
-        chaos.Follow(party.Get(PartyRole.OffTank));
+        chaos.Follow(party.Get(state.Decisive1ChaosTank));
     }
 
     private void PlaceClone(int k)

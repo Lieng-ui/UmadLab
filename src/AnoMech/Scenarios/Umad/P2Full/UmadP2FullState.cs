@@ -11,6 +11,8 @@ namespace AnoMech.Scenarios.Umad.P2Full;
 public sealed class UmadP2FullState
 {
     public float CountdownSeconds { get; } = 5.0f;
+    public UltimateEmbraceMode FirstUltimateEmbrace { get; }
+    public UltimateEmbraceMode SecondUltimateEmbrace { get; }
     public UmadP2ForsakenState Forsaken { get; }
     public bool FirstWingsEastUnsafe { get; }
     public int[] TrineWave1Indices { get; }
@@ -31,6 +33,8 @@ public sealed class UmadP2FullState
     public UmadP2FullState(Rng rng, SimParty party, UmadP2FullStateOverrides overrides, float countdownSeconds = 5.0f)
     {
         CountdownSeconds = countdownSeconds;
+        FirstUltimateEmbrace = overrides.FirstUltimateEmbrace;
+        SecondUltimateEmbrace = overrides.SecondUltimateEmbrace;
         Forsaken = new UmadP2ForsakenState(rng, party, overrides.Forsaken);
         FirstWingsEastUnsafe = overrides.FirstWingsEastUnsafe ?? rng.NextBool();
         TrineCenterIsRight = overrides.TrineCenterIsRight ?? rng.NextBool();

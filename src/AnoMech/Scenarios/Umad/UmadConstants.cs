@@ -415,6 +415,7 @@ public static class UmadConstants
     public static class LockonId
     {
         public const uint TankBuster = 218;
+        public const uint SharedTankBuster = 259; // 0x0103 终末双腕分摊死刑点名
         public const uint FireSpread      = 127;
         public const uint FireStack       = 128;
         public const uint Stack           = 161;

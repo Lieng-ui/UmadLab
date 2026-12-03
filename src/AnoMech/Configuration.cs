@@ -14,13 +14,18 @@ public class Configuration : IPluginConfiguration
     public bool OpenSimMenuOnInn { get; set; } = true;
     public bool OpenSimMenuOnSupportedInstanceSolo { get; set; } = false;
     public bool EnableEventLogging { get; set; } = false;
-    public bool EnableActBridge { get; set; } = true;
+    public bool EnableActBridge { get; set; } = false;
     public string ActBridgeEndpointUrl { get; set; } = "http://localhost:51423/";
     public bool SuppressBgm { get; set; } = false;
     public bool EnableMechanicResultMarks { get; set; } = false;
     public bool EnableFukaGcdFix { get; set; } = true;
     public bool AutoCollapseWhileRunning { get; set; } = false;
     public string LastSelectedScenario { get; set; } = "";
+
+    // Scenario overrides and the chainer's settings, keyed by the overrides type. Those objects
+    // live on instances rebuilt every load, so this is where their values survive a restart.
+    public System.Collections.Generic.Dictionary<string, string> ScenarioSettings { get; set; } = [];
+    public string ChainSettings { get; set; } = "";
 
     // The player's own multiplayer server (see AnoMech.Relay.Host/README.md), used instead of
     // DefaultRelay while UseCustomRelay is on. Kept while the default is picked, so switching

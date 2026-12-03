@@ -94,6 +94,7 @@ public sealed class UmadP4FullScenario : IScenario
             var remaining = s;
             world.Events.Add(MathF.Max(0f, cd - s), () => Plugin.ChatGui?.Print($"开怪倒数 {remaining} 秒..."));
         }
+        world.Events.Add(cd, () => Plugin.ChatGui?.Print("战斗开始！"));
     }
 
     private void ScheduleKefka()
