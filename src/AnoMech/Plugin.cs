@@ -61,13 +61,13 @@ public sealed class Plugin : IAsyncDalamudPlugin
     internal static LogManager LogManager { get; private set; } = null!;
     private ConfigWindow ConfigWindow { get; init; }
     private MainWindow MainWindow { get; init; }
-    private static UmadEncounterChainWindow UmadChainWindow { get; set; } = null!;
     private FailureBanner? FailureBanner { get; init; }
 #if DEBUG
     private DamageDebugWindow DamageDebugWindow { get; init; }
 #endif
 
     private OpcodeUpdater? opcodeUpdater;
+    private PartyChatGuard? partyChatGuard;
 
     public Plugin()
     {
@@ -89,12 +89,12 @@ public sealed class Plugin : IAsyncDalamudPlugin
             if (Config.EnableActBridge) ActLogBridge.Start();
 
             GameNatives.Install();
+            partyChatGuard = new PartyChatGuard();
             opcodeUpdater = new OpcodeUpdater();
             Game = new Game();
             UmadChain = new UmadEncounterChain(Game, msg => ChatGui.Print(msg));
             ScenarioSettingsStore.Restore(Config, Game.Catalog);
             ScenarioSettingsStore.RestoreChain(Config, UmadChain);
-            UmadChainWindow = new UmadEncounterChainWindow(UmadChain);
             Practice = new PracticeLoop(Game);
             Multiplayer = new MultiplayerManager();
             Runs = new RunController(Game, Multiplayer);
@@ -106,7 +106,6 @@ public sealed class Plugin : IAsyncDalamudPlugin
             windowSystem.AddWindow(MainWindow);
             windowSystem.AddWindow(MainWindow.ScenarioPanel);
             windowSystem.AddWindow(MainWindow.PartyPanel);
-            windowSystem.AddWindow(UmadChainWindow);
             FailureBanner = new FailureBanner();
             windowSystem.AddWindow(FailureBanner);
 #if DEBUG
@@ -244,9 +243,9 @@ public sealed class Plugin : IAsyncDalamudPlugin
         TimelineDebug.Shutdown();
         CommandManager.RemoveHandler("/umadenc");
         UmadChain?.Dispose();
-        UmadChainWindow?.Dispose();
         Multiplayer?.Dispose();
         Game?.Dispose();
+        partyChatGuard?.Dispose();
         Natives.Dispose();
         opcodeUpdater?.Dispose();
         LogManager?.Dispose();
@@ -331,12 +330,12 @@ public sealed class Plugin : IAsyncDalamudPlugin
     private void OnDutyCompleted(IDutyStateEventArgs args)
         => LogManager.LogCombatEnd(args.TerritoryType.RowId, wipe: false);
 
-    private static void OnUmadEncCommand(string command, string args)
+    private void OnUmadEncCommand(string command, string args)
     {
         var tokens = args.Trim().ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (tokens.Length == 0 || tokens[0] == "ui")
         {
-            UmadChainWindow.Toggle();
+            MainWindow.OpenChainer();
             return;
         }
 
@@ -364,19 +363,20 @@ public sealed class Plugin : IAsyncDalamudPlugin
         {
             case "start":
             case "p1":
-                UmadChain.StartFromPhase(0, soloOverride, roleOverride, hasRoleOverride, countdownOverride);
-                break;
             case "p2":
-                UmadChain.StartFromPhase(1, soloOverride, roleOverride, hasRoleOverride, countdownOverride);
-                break;
             case "p3":
-                UmadChain.StartFromPhase(2, soloOverride, roleOverride, hasRoleOverride, countdownOverride);
-                break;
             case "p4":
-                UmadChain.StartFromPhase(3, soloOverride, roleOverride, hasRoleOverride, countdownOverride);
-                break;
             case "p5":
-                UmadChain.StartFromPhase(4, soloOverride, roleOverride, hasRoleOverride, countdownOverride);
+                var phaseIndex = tokens[0] switch
+                {
+                    "p2" => 1,
+                    "p3" => 2,
+                    "p4" => 3,
+                    "p5" => 4,
+                    _ => 0,
+                };
+                UmadChain.StartFromPhase(phaseIndex, soloOverride, roleOverride, hasRoleOverride, countdownOverride);
+                MainWindow.SelectChainer(persist: false);
                 break;
             case "role":
                 if (tokens.Length >= 2 && UmadEncounterChain.TryParseRole(tokens[1], out var targetRole))

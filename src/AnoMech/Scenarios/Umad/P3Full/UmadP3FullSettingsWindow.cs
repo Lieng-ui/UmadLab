@@ -14,60 +14,90 @@ public sealed class UmadP3FullSettingsWindow
     public void Draw()
     {
         // 自身麻将序号 is intentionally not exposed: the number is always rolled randomly.
-        var cd = Overrides.CountdownSeconds;
-        if (ImGui.SliderFloat("开怪倒数 (s)", ref cd, 0f, 15f, "%.0f s"))
-            Overrides.CountdownSeconds = cd;
+        if (SettingsGrid.Begin("##umad_p3full"))
+        {
+            var cd = Overrides.CountdownSeconds;
+            SettingsGrid.Row("开怪倒数 (s)");
+            SettingsGrid.ItemWidth(220);
+            if (ImGui.SliderFloat("##p3full_cd", ref cd, 0f, 15f, "%.0f s"))
+                Overrides.CountdownSeconds = cd;
 
-        var prioIdx = (int)Overrides.TetherPriority;
-        if (ImGui.Combo("二运接线优先级", ref prioIdx, TetherPriorityLabels, TetherPriorityLabels.Length))
-            Overrides.TetherPriority = (BlackHoleTetherPriority)prioIdx;
+            var prioIdx = (int)Overrides.TetherPriority;
+            SettingsGrid.Row("二运接线优先级");
+            SettingsGrid.ItemWidth(220);
+            if (ImGui.Combo("##p3full_tether_prio", ref prioIdx, TetherPriorityLabels, TetherPriorityLabels.Length))
+                Overrides.TetherPriority = (BlackHoleTetherPriority)prioIdx;
 
-        var chaosDelay = Overrides.ChaosKillDelayAfterBigBangSec;
-        if (ImGui.SliderFloat("顶起后卡奥斯击杀 (s)", ref chaosDelay, 5.0f, 25.0f, "+%.1f s"))
-            Overrides.ChaosKillDelayAfterBigBangSec = chaosDelay;
+            var chaosDelay = Overrides.ChaosKillDelayAfterBigBangSec;
+            SettingsGrid.Row("顶起后卡奥斯击杀 (s)");
+            SettingsGrid.ItemWidth(220);
+            if (ImGui.SliderFloat("##p3full_chaos_delay", ref chaosDelay, 5.0f, 25.0f, "+%.1f s"))
+                Overrides.ChaosKillDelayAfterBigBangSec = chaosDelay;
 
-        var exDelay = Overrides.ExdeathKillDelayAfterChaosSec;
-        if (ImGui.SliderFloat("卡奥斯死后小艾击杀 (s)", ref exDelay, 2.0f, 9.5f, "+%.1f s"))
-            Overrides.ExdeathKillDelayAfterChaosSec = exDelay;
+            var exDelay = Overrides.ExdeathKillDelayAfterChaosSec;
+            SettingsGrid.Row("卡奥斯死后小艾击杀 (s)");
+            SettingsGrid.ItemWidth(220);
+            if (ImGui.SliderFloat("##p3full_ex_delay", ref exDelay, 2.0f, 9.5f, "+%.1f s"))
+                Overrides.ExdeathKillDelayAfterChaosSec = exDelay;
+
+            ImGui.TableNextRow();
+            ImGui.TableSetColumnIndex(0);
+            ImGui.Spacing();
+
+            SettingsGrid.Row("仇恨与暴雷死刑");
+            if (ImGui.SmallButton("恢复默认##p3full_reset_tank"))
+                Overrides.ResetTankAndThunderDefaults();
+
+            var d1Mt = (int)Overrides.Decisive1MtBoss;
+            SettingsGrid.Row("1决战仇恨");
+            SettingsGrid.ItemWidth(220);
+            if (ImGui.Combo("##p3full_d1_mt", ref d1Mt, MtBossLabels, MtBossLabels.Length))
+                Overrides.SetDecisive1MtBoss((P3TankTargetBoss)d1Mt);
+
+            var d2Mt = (int)Overrides.Decisive2MtBoss;
+            SettingsGrid.Row("2决战仇恨");
+            SettingsGrid.ItemWidth(220);
+            if (ImGui.Combo("##p3full_d2_mt", ref d2Mt, MtBossLabels, MtBossLabels.Length))
+                Overrides.SetDecisive2MtBoss((P3TankTargetBoss)d2Mt);
+
+            var t1 = (int)Overrides.Thunder1Solo;
+            SettingsGrid.Row("1暴雷 (一运)");
+            SettingsGrid.ItemWidth(220);
+            if (ImGui.Combo("##p3full_t1", ref t1, ThunderSoloLabels, ThunderSoloLabels.Length))
+                Overrides.SetThunder1Solo((P3ThunderSoloTank)t1);
+
+            var t2 = (int)Overrides.Thunder2Swap;
+            SettingsGrid.Row("2暴雷 (麻将后)");
+            SettingsGrid.ItemWidth(220);
+            if (ImGui.Combo("##p3full_t2", ref t2, ThunderSwapLabels, ThunderSwapLabels.Length))
+                Overrides.Thunder2Swap = (P3ThunderSwapOrder)t2;
+
+            var t3 = (int)Overrides.Thunder3Swap;
+            SettingsGrid.Row("3暴雷 (2决战后)");
+            SettingsGrid.ItemWidth(220);
+            if (ImGui.Combo("##p3full_t3", ref t3, ThunderSwapLabels, ThunderSwapLabels.Length))
+                Overrides.Thunder3Swap = (P3ThunderSwapOrder)t3;
+
+            var t4 = (int)Overrides.Thunder4Solo;
+            SettingsGrid.Row("4暴雷 (二运1)");
+            SettingsGrid.ItemWidth(220);
+            if (ImGui.Combo("##p3full_t4", ref t4, ThunderSoloLabels, ThunderSoloLabels.Length))
+                Overrides.SetThunder4Solo((P3ThunderSoloTank)t4);
+
+            var t5 = (int)Overrides.Thunder5Swap;
+            SettingsGrid.Row("5暴雷 (二运2)");
+            SettingsGrid.ItemWidth(220);
+            if (ImGui.Combo("##p3full_t5", ref t5, ThunderSwapLabels, ThunderSwapLabels.Length))
+                Overrides.Thunder5Swap = (P3ThunderSwapOrder)t5;
+
+            SettingsGrid.End();
+        }
+
+        ImGui.TextDisabled("注：1/4暴雷自动互斥");
+        ImGui.Separator();
 
         var cheat = Overrides.EnableCheatSheet;
         if (ImGui.Checkbox("开启P3小抄##umadp3full_cheat", ref cheat))
             Overrides.EnableCheatSheet = cheat;
-
-        ImGui.Separator();
-        ImGui.TextUnformatted("仇恨与暴雷死刑");
-        ImGui.SameLine();
-        if (ImGui.SmallButton("恢复默认##p3full_reset_tank"))
-            Overrides.ResetTankAndThunderDefaults();
-
-        var d1Mt = (int)Overrides.Decisive1MtBoss;
-        if (ImGui.Combo("1决战仇恨##p3full_d1_mt", ref d1Mt, MtBossLabels, MtBossLabels.Length))
-            Overrides.SetDecisive1MtBoss((P3TankTargetBoss)d1Mt);
-
-        var d2Mt = (int)Overrides.Decisive2MtBoss;
-        if (ImGui.Combo("2决战仇恨##p3full_d2_mt", ref d2Mt, MtBossLabels, MtBossLabels.Length))
-            Overrides.SetDecisive2MtBoss((P3TankTargetBoss)d2Mt);
-
-        var t1 = (int)Overrides.Thunder1Solo;
-        if (ImGui.Combo("1暴雷 (一运)##p3full_t1", ref t1, ThunderSoloLabels, ThunderSoloLabels.Length))
-            Overrides.SetThunder1Solo((P3ThunderSoloTank)t1);
-
-        var t2 = (int)Overrides.Thunder2Swap;
-        if (ImGui.Combo("2暴雷 (麻将后)##p3full_t2", ref t2, ThunderSwapLabels, ThunderSwapLabels.Length))
-            Overrides.Thunder2Swap = (P3ThunderSwapOrder)t2;
-
-        var t3 = (int)Overrides.Thunder3Swap;
-        if (ImGui.Combo("3暴雷 (2决战后)##p3full_t3", ref t3, ThunderSwapLabels, ThunderSwapLabels.Length))
-            Overrides.Thunder3Swap = (P3ThunderSwapOrder)t3;
-
-        var t4 = (int)Overrides.Thunder4Solo;
-        if (ImGui.Combo("4暴雷 (二运1)##p3full_t4", ref t4, ThunderSoloLabels, ThunderSoloLabels.Length))
-            Overrides.SetThunder4Solo((P3ThunderSoloTank)t4);
-
-        var t5 = (int)Overrides.Thunder5Swap;
-        if (ImGui.Combo("5暴雷 (二运2)##p3full_t5", ref t5, ThunderSwapLabels, ThunderSwapLabels.Length))
-            Overrides.Thunder5Swap = (P3ThunderSwapOrder)t5;
-
-        ImGui.TextDisabled("注：1暴雷与4暴雷自动互斥（不可同T单吃）");
     }
 }

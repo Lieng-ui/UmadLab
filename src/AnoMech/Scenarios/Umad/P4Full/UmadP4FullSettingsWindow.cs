@@ -11,9 +11,18 @@ public sealed class UmadP4FullSettingsWindow
     {
         // Every mystery-cast real/fake roll stays at its default (random); the per-cast pickers
         // and the reset button are intentionally not exposed.
-        var cd = Overrides.CountdownSeconds;
-        if (ImGui.SliderFloat("开怪倒数 (s)##umadp4full_cd", ref cd, 0f, 15f, "%.0f s"))
-            Overrides.CountdownSeconds = MathF.Round(cd);
+        if (SettingsGrid.Begin("##umad_p4full"))
+        {
+            var cd = Overrides.CountdownSeconds;
+            SettingsGrid.Row("开怪倒数 (s)");
+            SettingsGrid.ItemWidth(180);
+            if (ImGui.SliderFloat("##umadp4full_cd", ref cd, 0f, 15f, "%.0f s"))
+                Overrides.CountdownSeconds = MathF.Round(cd);
+
+            SettingsGrid.End();
+        }
+
+        ImGui.Spacing();
 
         var cs = Overrides.EnableCheatSheet;
         if (ImGui.Checkbox("开启P4小抄##umadp4full_cs", ref cs))

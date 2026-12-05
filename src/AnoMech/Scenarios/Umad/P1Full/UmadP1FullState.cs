@@ -9,6 +9,10 @@ namespace AnoMech.Scenarios.Umad.P1Full;
 public sealed class UmadP1FullState
 {
     public float CountdownSeconds { get; }
+    public PartyRole Vicious1Tank { get; }
+    public PartyRole Vicious2Tank { get; }
+    public PartyRole Overdrive1Tank { get; }
+    public PartyRole Overdrive2Tank { get; }
     public UmadP1GravenImage1State Gi1 { get; }
     public UmadP1GravenImage2State Gi2 { get; }
     public UmadP1TeleTrouncingState Gi3 { get; }
@@ -16,6 +20,10 @@ public sealed class UmadP1FullState
     public UmadP1FullState(Rng rng, UmadP1FullStateOverrides overrides)
     {
         CountdownSeconds = overrides.CountdownSeconds < 0f ? 0f : overrides.CountdownSeconds;
+        Vicious1Tank = overrides.FirstViciousDestruction == P1TankBusterTarget.Mt ? PartyRole.MainTank : PartyRole.OffTank;
+        Vicious2Tank = Vicious1Tank == PartyRole.MainTank ? PartyRole.OffTank : PartyRole.MainTank;
+        Overdrive1Tank = overrides.FirstOverdrive == P1TankBusterTarget.Mt ? PartyRole.MainTank : PartyRole.OffTank;
+        Overdrive2Tank = Overdrive1Tank == PartyRole.MainTank ? PartyRole.OffTank : PartyRole.MainTank;
         Gi1 = new UmadP1GravenImage1State(rng, new UmadP1GravenImage1StateOverrides
         {
             CountdownSeconds = 0f,

@@ -919,15 +919,19 @@ public static class UmadActions
     public static readonly EnemyAction ViciousDestruction1 = new(UmadConstants.ActionId.ViciousDestruction1)
     {
         Cast = new() { AnimationLock = 2.1f },
-        Effects = [Damage(MagicVulns)],
+        Area = new() { Size = MathF.PI / 3f },
+        Effects = [OnTarget(Damage(MagicVulns, TankBuster)), OnOthers(Damage(Lethal))],
         Timing = new() { DamageDelay = 0.60f },
+        DeathExplanation = "clipped by Vicious Destruction",
     };
 
     public static readonly EnemyAction ViciousDestruction2 = new(UmadConstants.ActionId.ViciousDestruction2)
     {
         Cast = new() { AnimationLock = 1.1f },
-        Effects = [Damage(MagicVulns)],
+        Area = new() { Size = MathF.PI / 3f },
+        Effects = [OnTarget(Damage(MagicVulns, TankBuster)), OnOthers(Damage(Lethal))],
         Timing = new() { DamageDelay = 0.60f },
+        DeathExplanation = "clipped by Vicious Destruction",
     };
 
     public static readonly EnemyAction WaveBullet = new(UmadConstants.ActionId.WaveBullet)
@@ -962,8 +966,9 @@ public static class UmadActions
     public static readonly EnemyAction Overdrive = new(UmadConstants.ActionId.Overdrive)
     {
         Cast = new() { AnimationLock = 1.1f },
-        Effects = [Damage(MagicVulns)],
+        Effects = [OnTarget(Damage(MagicVulns, TankBuster)), OnOthers(Damage(Lethal))],
         Timing = new() { DamageDelay = 0.60f },
+        DeathExplanation = "clipped by Overdrive",
     };
 
     public static readonly EnemyAction BlizzardBlowoutRealTruth =

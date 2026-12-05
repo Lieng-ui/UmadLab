@@ -44,6 +44,7 @@ public sealed class UmadP1FullScenario : IScenario
     private SimParty party = null!;
     private UmadP1FullState state = null!;
     private SimEnemy? kefka;
+    private PartyRole currentAggroTank = PartyRole.MainTank;
 
     private readonly List<SimEnemy> gi1Helpers = [];
     private readonly List<Vector3> gi1Towers = [];
@@ -154,6 +155,7 @@ public sealed class UmadP1FullScenario : IScenario
         party = world.Party;
         state = new UmadP1FullState(world.Rng, settingsWindow.Overrides);
         LastState = state;
+        currentAggroTank = state.Vicious1Tank;
 
         CleanupObjects();
 
@@ -279,7 +281,8 @@ public sealed class UmadP1FullScenario : IScenario
             LayoutId: Constants.BNpcLayoutId.KefkaP3));
         if (state.CountdownSeconds > 0f)
             At(0f, () => kefka?.SetTargetable(true));
-        kefka?.KeepFacing(party.Get(PartyRole.MainTank));
+        currentAggroTank = state.Vicious1Tank;
+        kefka?.KeepFacing(GetTank(state.Vicious1Tank));
 
         var propEventId = settingsWindow.Overrides.PropsBindDirector ? Constants.EObjId.PropEventId : 0u;
         gazeStatueNormal = world.SpawnEventObject(new EventObjectSpawnConfig
@@ -431,23 +434,36 @@ public sealed class UmadP1FullScenario : IScenario
             Placement: new Placement(position, 0f),
             LayoutId: Constants.BNpcLayoutId.GravenImage));
 
+    private SimCharacter? GetTank(PartyRole preferred)
+        => party.Get(preferred) ?? party.Get(preferred == PartyRole.MainTank ? PartyRole.OffTank : PartyRole.MainTank);
+
+    private void SetBossAggro(PartyRole tankRole)
+    {
+        currentAggroTank = tankRole;
+        if (GetTank(tankRole) is not { } tank) return;
+        kefka?.SetTarget(tank, follow: false);
+        kefka?.KeepFacing(tank);
+    }
+
     // ===================== PHASE 1A: GRAVEN IMAGE 1 (0 - 78s) =====================
 
     private void ScheduleGravenImage1()
     {
         var s = state.Gi1;
+        At(0.5f, () => SetBossAggro(state.Vicious1Tank));
         foreach (var at in new[] { 4.48f, 7.50f, 22.80f, 61.80f, 74.20f })
-            At(at, () => kefka?.Cast(UmadActions.AutoAttack, party.Get(PartyRole.MainTank), animationVariation: 1));
+            At(at, () => kefka?.Cast(UmadActions.AutoAttack, GetTank(currentAggroTank), animationVariation: 1));
 
         At(11.60f, () =>
         {
-            if (party.Get(PartyRole.MainTank) is not { } mt) return;
-            mt.AttachLockonVfx(Constants.LockonId.TankBuster);
-            kefka?.Cast(UmadActions.ViciousDestruction1, mt);
+            SetBossAggro(state.Vicious1Tank);
+            if (GetTank(state.Vicious1Tank) is not { } tank) return;
+            tank.AttachLockonVfx(Constants.LockonId.TankBuster);
+            kefka?.Cast(UmadActions.ViciousDestruction1, tank);
         });
         At(19.80f, () =>
         {
-            if (party.Get(PartyRole.MainTank) is { } mt) kefka?.Cast(UmadActions.ViciousDestruction2, mt);
+            if (GetTank(state.Vicious1Tank) is { } tank) kefka?.Cast(UmadActions.ViciousDestruction2, tank);
         });
         At(26.00f, () => kefka?.Cast(Constants.ActionId.KefkaPoof, animationLock: 1.1f));
 
@@ -511,11 +527,12 @@ public sealed class UmadP1FullScenario : IScenario
         });
 
         At(58.91f, () => kefka?.Cast(UmadActions.LightOfJudgmentP1));
+        At(64.00f, () => SetBossAggro(state.Overdrive1Tank));
         foreach (var at in new[] { 67.06f, 69.15f, 71.24f })
             At(at, () =>
             {
-                var target = party.Get(PartyRole.OffTank) ?? party.Get(PartyRole.MainTank);
-                if (target != null) kefka?.Cast(UmadActions.Overdrive, target);
+                SetBossAggro(state.Overdrive1Tank);
+                if (GetTank(state.Overdrive1Tank) is { } target) kefka?.Cast(UmadActions.Overdrive, target);
             });
     }
 
@@ -627,7 +644,7 @@ public sealed class UmadP1FullScenario : IScenario
     {
         var s = state.Gi2;
         foreach (var at in new[] { 2.50f, 5.50f, 26.50f, 36.00f, 49.00f, 65.50f })
-            AtGi2(at, () => kefka?.Cast(UmadActions.AutoAttack, party.Get(PartyRole.MainTank), animationVariation: 1));
+            AtGi2(at, () => kefka?.Cast(UmadActions.AutoAttack, GetTank(currentAggroTank), animationVariation: 1));
 
         AtGi2(0.45f, () =>
         {
@@ -648,15 +665,17 @@ public sealed class UmadP1FullScenario : IScenario
         AtGi2(11.29f, () => Gi2SpawnPuddles(1, s.R1GravityDrops, Gi2Offset + 11.29f));
         AtGi2(14.71f, () => Gi2ResolveRockBullets(s.R1DpsGetsGravity));
 
+        AtGi2(14.50f, () => SetBossAggro(state.Vicious2Tank));
         AtGi2(15.47f, () =>
         {
-            if (party.Get(PartyRole.OffTank) is not { } st) return;
-            st.AttachLockonVfx(Constants.LockonId.TankBuster);
-            kefka?.Cast(UmadActions.ViciousDestruction1, st);
+            SetBossAggro(state.Vicious2Tank);
+            if (GetTank(state.Vicious2Tank) is not { } tank) return;
+            tank.AttachLockonVfx(Constants.LockonId.TankBuster);
+            kefka?.Cast(UmadActions.ViciousDestruction1, tank);
         });
         AtGi2(23.71f, () =>
         {
-            if (party.Get(PartyRole.OffTank) is { } st) kefka?.Cast(UmadActions.ViciousDestruction2, st);
+            if (GetTank(state.Vicious2Tank) is { } tank) kefka?.Cast(UmadActions.ViciousDestruction2, tank);
         });
 
         AtGi2(20.64f, () => Gi2TetherGravityAndRock(2, s.R2DpsGetsGravity));
@@ -679,11 +698,14 @@ public sealed class UmadP1FullScenario : IScenario
         AtGi2(49.20f, () => Gi2ResolveHeavyGravityWave(s.R1GravityDrops, r1Puddles));
         AtGi2(50.20f, () => DespawnPuddles(r1Puddles));
 
+        AtGi2(48.00f, () => SetBossAggro(state.Overdrive2Tank));
         AtGi2(50.67f, () => kefka?.Cast(UmadActions.LightOfJudgmentP1));
+        AtGi2(55.80f, () => SetBossAggro(state.Overdrive2Tank));
         foreach (var at in new[] { 58.82f, 60.91f, 63.01f })
             AtGi2(at, () =>
             {
-                if (party.Get(PartyRole.MainTank) is { } mt) kefka?.Cast(UmadActions.Overdrive, mt);
+                SetBossAggro(state.Overdrive2Tank);
+                if (GetTank(state.Overdrive2Tank) is { } tank) kefka?.Cast(UmadActions.Overdrive, tank);
             });
     }
 
@@ -886,7 +908,7 @@ public sealed class UmadP1FullScenario : IScenario
         var s = state.Gi3;
         AtGi3(1.59f, () => kefka?.Cast(Constants.ActionId.TeleTrouncing, animationLock: 3.1f));
         foreach (var at in new[] { 7.45f, 10.47f, 13.48f, 34.48f, 45.75f, 48.77f })
-            AtGi3(at, () => kefka?.Cast(UmadActions.AutoAttack, party.Get(PartyRole.MainTank), animationVariation: 1));
+            AtGi3(at, () => kefka?.Cast(UmadActions.AutoAttack, GetTank(currentAggroTank), animationVariation: 1));
 
         AtGi3(7.34f, Gi3ApplyArrowDebuffs);
         AtGi3(14.42f, () => Gi3SpawnArrowBursts(first: true));

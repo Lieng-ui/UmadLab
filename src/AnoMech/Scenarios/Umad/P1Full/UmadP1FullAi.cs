@@ -63,7 +63,7 @@ public sealed class UmadP1FullAi : IScenarioAi<UmadP1FullState>
         var g3 = state.Gi3;
         var gi3AssignedSpots = new Dictionary<PartyRole, Vector2>();
 
-        ai.Move(0.1f, OpenerSpots, jitter: 0.25f);
+        ai.Move(0.1f, () => OpenerSpots(state.Vicious1Tank), jitter: 0.25f);
         ai.Move(cd + 30.5f, () => Gi1PreKnockbackSpots(g1), jitter: 0.1f);
         ai.Move(cd + 36.85f, () => Gi1Magic1ResolveSpots(g1), jitter: 0f);
         ai.Move(cd + 39.45f, Gi1HorizontalLineupSpots, jitter: 0.1f);
@@ -71,15 +71,15 @@ public sealed class UmadP1FullAi : IScenarioAi<UmadP1FullState>
         ai.Move(cd + 47.25f, () => Gi1Trap1StackSpots(g1), jitter: 0f);
         ai.Move(cd + 51.60f, () => Gi1Magic2SafeSpots(g1), jitter: 0f);
         ai.Move(cd + 52.20f, () => Gi1Magic2SafeSpots(g1), jitter: 0f);
-        ai.Move(cd + 55.6f, Gi1RaidwideStackSpots, jitter: 0.2f);
-        ai.Move(cd + 64.5f, Gi1OverdriveSpots, jitter: 0.2f);
+        ai.Move(cd + 55.6f, () => Gi1RaidwideStackSpots(state.Vicious1Tank), jitter: 0.2f);
+        ai.Move(cd + 64.5f, () => Gi1OverdriveSpots(state.Overdrive1Tank), jitter: 0.2f);
 
         var t2 = cd + Gi2Offset;
-        ai.Move(t2 + 0.5f, OpenerSpots, jitter: 0.2f);
+        ai.Move(t2 + 0.5f, () => OpenerSpots(state.Overdrive1Tank), jitter: 0.2f);
         ai.Move(t2 + 4.3f, () => Gi2Round1GravitySpots(g2), jitter: 0f);
         ai.Move(t2 + 10.75f, () => Gi2RockSpreadSpots(g2.R1DpsGetsGravity), jitter: 0.1f);
-        ai.Move(t2 + 14.80f, Gi2Tankbuster2Spots, jitter: 0.15f);
-        ai.Move(t2 + 21.05f, () => Gi2Cleave1SafeSpots(g2), jitter: 0.1f);
+        ai.Move(t2 + 14.80f, () => Gi2Tankbuster2Spots(state.Vicious2Tank), jitter: 0.15f);
+        ai.Move(t2 + 21.05f, () => Gi2Cleave1SafeSpots(g2, state.Vicious2Tank), jitter: 0.1f);
         ai.Move(t2 + 24.60f, () => Gi2Round2GravitySpots(g2), jitter: 0f);
         ai.Move(t2 + 29.20f, () => Gi2RockSpreadSpots(g2.R2DpsGetsGravity), jitter: 0.1f);
         ai.Move(t2 + 33.25f, () => Gi2Cleave2SafeSpots(g2), jitter: 0.1f);
@@ -87,7 +87,7 @@ public sealed class UmadP1FullAi : IScenarioAi<UmadP1FullState>
         ai.Move(t2 + 41.55f, () => Gi2HeavyGravityWave1ApproachSpots(g2), jitter: 0f);
         ai.Move(t2 + 43.10f, () => Gi2HeavyGravityWave1Spots(g2), jitter: 0f);
         ai.Move(t2 + 45.10f, () => Gi2HeavyGravityWave2Spots(g2), jitter: 0f);
-        ai.Move(t2 + 47.60f, Gi2RaidwideStackSpots, jitter: 0.2f);
+        ai.Move(t2 + 47.60f, () => Gi2RaidwideStackSpots(state.Overdrive2Tank), jitter: 0.2f);
 
         var t3 = cd + Gi3Offset;
         ai.Move(t3 + 7.6f, () => Gi3ArrowDropSpots(g3, firstDrop: true), jitter: 0f);
@@ -108,11 +108,14 @@ public sealed class UmadP1FullAi : IScenarioAi<UmadP1FullState>
         return result;
     }
 
-    private static IAiMove OpenerSpots()
+    private static PartyRole OtherTank(PartyRole tank)
+        => tank == PartyRole.MainTank ? PartyRole.OffTank : PartyRole.MainTank;
+
+    private static IAiMove OpenerSpots(PartyRole northTank)
     {
         var coords = new Vector2?[8];
-        coords[(int)PartyRole.MainTank] = new Vector2(0f, -6f);
-        coords[(int)PartyRole.OffTank] = new Vector2(-2.5f, 4.5f);
+        coords[(int)northTank] = new Vector2(0f, -6f);
+        coords[(int)OtherTank(northTank)] = new Vector2(-2.5f, 4.5f);
         coords[(int)PartyRole.RegenHealer] = new Vector2(-1.5f, 6f);
         coords[(int)PartyRole.ShieldHealer] = new Vector2(1.5f, 6f);
         coords[(int)PartyRole.MeleeDpsA] = new Vector2(-1.8f, 4.8f);
@@ -324,19 +327,19 @@ public sealed class UmadP1FullAi : IScenarioAi<UmadP1FullState>
         return min;
     }
 
-    private static IAiMove Gi1RaidwideStackSpots()
+    private static IAiMove Gi1RaidwideStackSpots(PartyRole northTank)
     {
         var coords = new Vector2?[8];
         foreach (var role in UmadP1GravenImage1State.AllRoles)
-            coords[(int)role] = role == PartyRole.MainTank ? new Vector2(0f, -4f) : new Vector2(0f, 5f);
+            coords[(int)role] = role == northTank ? new Vector2(0f, -4f) : new Vector2(0f, 5f);
         return AiMove.Create(coords).NaturalOrder();
     }
 
-    private static IAiMove Gi1OverdriveSpots()
+    private static IAiMove Gi1OverdriveSpots(PartyRole overdriveTank)
     {
         var coords = new Vector2?[8];
         foreach (var role in UmadP1GravenImage1State.AllRoles)
-            coords[(int)role] = role == PartyRole.OffTank ? new Vector2(-4f, -4f) : new Vector2(0f, 5f);
+            coords[(int)role] = role == overdriveTank ? new Vector2(-4f, -4f) : new Vector2(0f, 5f);
         return AiMove.Create(coords).NaturalOrder();
     }
 
@@ -388,11 +391,11 @@ public sealed class UmadP1FullAi : IScenarioAi<UmadP1FullState>
         return AiMove.Create(coords);
     }
 
-    private static IAiMove Gi2Tankbuster2Spots()
+    private static IAiMove Gi2Tankbuster2Spots(PartyRole tankBusterTarget)
     {
         var coords = new Vector2?[8];
-        coords[(int)PartyRole.OffTank] = new Vector2(0f, -6.4f);
-        coords[(int)PartyRole.MainTank] = new Vector2(1.2f, 4.8f);
+        coords[(int)tankBusterTarget] = new Vector2(0f, -6.4f);
+        coords[(int)OtherTank(tankBusterTarget)] = new Vector2(1.2f, 4.8f);
         coords[(int)PartyRole.RegenHealer] = new Vector2(-1.2f, 5.5f);
         coords[(int)PartyRole.ShieldHealer] = new Vector2(1.2f, 7.2f);
         coords[(int)PartyRole.MeleeDpsA] = new Vector2(-0.8f, 4.6f);
@@ -402,12 +405,12 @@ public sealed class UmadP1FullAi : IScenarioAi<UmadP1FullState>
         return AiMove.Create(coords).NaturalOrder();
     }
 
-    private static IAiMove Gi2Cleave1SafeSpots(UmadP1GravenImage2State state)
+    private static IAiMove Gi2Cleave1SafeSpots(UmadP1GravenImage2State state, PartyRole tankBusterTarget)
     {
         var sx = state.Cleave1EastUnsafe ? -2.2f : 2.2f;
         var coords = new Vector2?[8];
-        coords[(int)PartyRole.MainTank] = new Vector2(sx, 5.5f);
-        coords[(int)PartyRole.OffTank] = new Vector2(sx * 0.6f, -6.2f);
+        coords[(int)OtherTank(tankBusterTarget)] = new Vector2(sx, 5.5f);
+        coords[(int)tankBusterTarget] = new Vector2(sx * 0.6f, -6.2f);
         coords[(int)PartyRole.RegenHealer] = new Vector2(sx, 5.8f);
         coords[(int)PartyRole.ShieldHealer] = new Vector2(sx, 8.2f);
         coords[(int)PartyRole.MeleeDpsA] = new Vector2(sx, 4.8f);
@@ -513,11 +516,11 @@ public sealed class UmadP1FullAi : IScenarioAi<UmadP1FullState>
         return AiMove.Create(coords);
     }
 
-    private static IAiMove Gi2RaidwideStackSpots()
+    private static IAiMove Gi2RaidwideStackSpots(PartyRole overdriveTank)
     {
         var coords = new Vector2?[8];
-        coords[(int)PartyRole.MainTank] = new Vector2(0f, -7.0f);
-        coords[(int)PartyRole.OffTank] = new Vector2(0.5f, 6.2f);
+        coords[(int)overdriveTank] = new Vector2(0f, -7.0f);
+        coords[(int)OtherTank(overdriveTank)] = new Vector2(0.5f, 6.2f);
         coords[(int)PartyRole.RegenHealer] = new Vector2(-1.2f, 4.5f);
         coords[(int)PartyRole.ShieldHealer] = new Vector2(1.2f, 4.5f);
         coords[(int)PartyRole.MeleeDpsA] = new Vector2(-1.0f, 5.2f);
