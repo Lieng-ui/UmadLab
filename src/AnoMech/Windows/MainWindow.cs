@@ -845,7 +845,7 @@ public unsafe class MainWindow : Window, IDisposable
             var mp = Plugin.Multiplayer;
             if (mp.Session.Started || mp.IsRunning) return "战斗进行中。";
             if (!mp.IsConnected) return "尚未连接到中继服务器。";
-            if (mp.IsRadminRequiredAndOffline) return "蓝灯 (Radmin VPN) 已关闭或离线，请先重新上线后再开始。";
+            if (mp.IsRadminRequiredAndOffline) return "Radmin 已关闭或离线，请先重新上线后再开始。";
             if (mp.IsReadyCheckActive) return "正在等待全员准备确认...";
             if (mp.Session.Names.Keys.Any(mp.IsVersionMismatched)) return "有成员的插件版本不一致，开始前全员需保持一致。";
             return null;
@@ -1150,10 +1150,10 @@ public unsafe class MainWindow : Window, IDisposable
         {
             if (mp.IsRadminRequiredAndOffline)
                 ImGui.SetTooltip(mp.Embedded.IsRunning
-                    ? "蓝灯 (Radmin VPN) 已关闭或离线，队友将无法连接当前房间。"
-                    : "蓝灯 (Radmin VPN) 已关闭或离线，当前房间连接已断开。");
+                    ? "Radmin 已关闭或离线，队友将无法连接当前房间。"
+                    : "Radmin 已关闭或离线，当前房间连接已断开。");
             else if (mp.IsHostStale)
-                ImGui.SetTooltip($"长时间未收到房主响应（{mp.SecondsSinceHostMessage:F0} 秒），房主可能已掉线或蓝灯离线。");
+                ImGui.SetTooltip($"长时间未收到房主响应（{mp.SecondsSinceHostMessage:F0} 秒），房主可能已掉线或 Radmin 离线。");
             else if (!mp.IsConnected)
                 ImGui.SetTooltip(mp.IsReconnecting ? $"正在重连中继服务器...（第 {mp.ReconnectAttempt} 次）" : "未连接到联机房间。");
         }

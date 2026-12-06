@@ -22,6 +22,13 @@ using AnoMech.Core.Native.Interfaces;
 
 namespace AnoMech.Multiplayer;
 
+public enum MultiplayerTransport
+{
+    None,
+    Radmin,
+    EasyTier,
+}
+
 // Session lifecycle and the host<->peer replication loop. The host runs the real scenario
 // with joined peers' roles spawned as SimNetworkPuppet; peers run no scenario logic, apply
 // what the host broadcasts, and report their own position back (SelfPose).
@@ -117,9 +124,11 @@ public sealed partial class MultiplayerManager : IDisposable
     private float? startCheckReplyWaited;
 
     public bool IsRadminRequiredAndOffline =>
-        (Embedded.IsRunning
-         || string.Equals(SessionCode, EmbeddedRelay.DirectSessionCode, StringComparison.Ordinal)
-         || EmbeddedRelay.IsRadminHostUrl(RelayUrl))
+        ActiveTransport != MultiplayerTransport.EasyTier
+        && !EasyTier.IsRunning
+        && (Embedded.IsRunning
+            || string.Equals(SessionCode, EmbeddedRelay.DirectSessionCode, StringComparison.Ordinal)
+            || EmbeddedRelay.IsRadminHostUrl(RelayUrl))
         && EmbeddedRelay.GetCachedRadminStatus().Kind != RadminStatusKind.Ready;
 
     // ---- Debug: bot-controlled host or peer ---------------------------------
@@ -197,6 +206,14 @@ public sealed partial class MultiplayerManager : IDisposable
     public bool InSession => SessionCode != null || IsHostConnecting;
     public EmbeddedRelay Embedded { get; } = new();
     public LanRoomDiscovery LanDiscovery { get; } = new();
+    public EasyTierDownloader EasyTierBinary { get; } = new();
+    public EasyTierTunnel EasyTier { get; } = new();
+    public MultiplayerTransport ActiveTransport { get; private set; }
+    private CancellationTokenSource? easyTierStartCts;
+    public bool IsEasyTierBusy => easyTierStartCts != null;
+    public string? EasyTierStatusMessage { get; private set; }
+    public string? EasyTierError { get; internal set; }
+    public string? EasyTierRoomCode => EasyTier.RoomCode;
     public Func<string>? CurrentScenarioLabelProvider { get; set; }
     public string? RelayUrl { get; private set; }
     // Captured at Host/Join time so a mid-session config edit doesn't change what the
@@ -256,15 +273,211 @@ public sealed partial class MultiplayerManager : IDisposable
     {
         LeaveSession();
         if (Embedded.Start(port) is { } error) return error;
-        HostSessionCore(Embedded.LocalUrl);
+        HostSessionCore(Embedded.LocalUrl, MultiplayerTransport.Radmin);
         LanDiscovery.StartBroadcasting(
             Embedded.Port,
             () => (DisplayName, Session.Names.Count, CurrentScenarioLabelProvider?.Invoke() ?? ""));
         return null;
     }
 
-    private void HostSessionCore(string relayUrl)
+    public void HostEasyTierSession(int preferredPort)
     {
+        CancelEasyTierStartup();
+        LeaveSession();
+        EasyTierError = null;
+        ConnectionError = null;
+        SessionEndReason = null;
+
+        if (Embedded.Start(preferredPort) is { } error)
+        {
+            EasyTierError = error;
+            LobbyChanged?.Invoke();
+            return;
+        }
+
+        var relayPort = Embedded.Port;
+        var cts = new CancellationTokenSource();
+        easyTierStartCts = cts;
+        var token = cts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                EasyTierStatusMessage = EasyTierBinary.IsReady ? "正在校验 EasyTier 组件..." : "正在下载 EasyTier 组件...";
+                var binPath = await EasyTierBinary.EnsureAvailableAsync(token).ConfigureAwait(false);
+
+                EasyTierStatusMessage = "正在建立 EasyTier 房间通道...";
+                await EasyTier.StartHostAsync(binPath, relayPort, token).ConfigureAwait(false);
+
+                _ = Plugin.Framework.Run(() =>
+                {
+                    if (!ReferenceEquals(easyTierStartCts, cts) || token.IsCancellationRequested)
+                    {
+                        EasyTier.Stop();
+                        Embedded.Stop();
+                        return;
+                    }
+                    easyTierStartCts = null;
+                    cts.Dispose();
+                    EasyTierStatusMessage = null;
+                    HostSessionCore(Embedded.LocalUrl, MultiplayerTransport.EasyTier);
+                });
+            }
+            catch (OperationCanceledException)
+            {
+                _ = Plugin.Framework.Run(() => CleanupFailedEasyTierStart(cts, null));
+            }
+            catch (Exception ex)
+            {
+                DiagnosticLog.Warn($"[EasyTier] Host startup failed: {ex.Message}");
+                _ = Plugin.Framework.Run(() => CleanupFailedEasyTierStart(cts, ex.Message));
+            }
+        }, CancellationToken.None);
+    }
+
+    public void JoinEasyTierSession(string rawRoomCode)
+    {
+        if (!Multiplayer.EasyTierRoomCode.TryParse(rawRoomCode, out var parsed, out var parseError))
+        {
+            EasyTierError = parseError;
+            return;
+        }
+
+        CancelEasyTierStartup();
+        LeaveSession();
+        EasyTierError = null;
+        ConnectionError = null;
+        SessionEndReason = null;
+
+        var cts = new CancellationTokenSource();
+        easyTierStartCts = cts;
+        var token = cts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                EasyTierStatusMessage = EasyTierBinary.IsReady ? "正在校验 EasyTier 组件..." : "正在下载 EasyTier 组件...";
+                var binPath = await EasyTierBinary.EnsureAvailableAsync(token).ConfigureAwait(false);
+
+                EasyTierStatusMessage = "正在连接 EasyTier 房间...";
+                var localForwardUrl = await EasyTier.StartPeerAsync(binPath, parsed!, token).ConfigureAwait(false);
+
+                _ = Plugin.Framework.Run(() =>
+                {
+                    if (!ReferenceEquals(easyTierStartCts, cts) || token.IsCancellationRequested)
+                    {
+                        EasyTier.Stop();
+                        return;
+                    }
+                    easyTierStartCts = null;
+                    cts.Dispose();
+                    EasyTierStatusMessage = null;
+                    JoinSessionCore(localForwardUrl, EmbeddedRelay.DirectSessionCode, redirected: false, MultiplayerTransport.EasyTier, preserveEasyTier: true);
+                });
+            }
+            catch (OperationCanceledException)
+            {
+                _ = Plugin.Framework.Run(() => CleanupFailedEasyTierStart(cts, null));
+            }
+            catch (Exception ex)
+            {
+                DiagnosticLog.Warn($"[EasyTier] Peer startup failed: {ex.Message}");
+                _ = Plugin.Framework.Run(() => CleanupFailedEasyTierStart(cts, ex.Message));
+            }
+        }, CancellationToken.None);
+    }
+
+    public void CancelEasyTierStartup()
+    {
+        var cts = easyTierStartCts;
+        easyTierStartCts = null;
+        if (cts != null)
+        {
+            try { cts.Cancel(); } catch { /* ignore */ }
+            cts.Dispose();
+        }
+        EasyTierBinary.Cancel();
+        EasyTierStatusMessage = null;
+        if (!InSession)
+        {
+            EasyTier.Stop();
+            Embedded.Stop();
+        }
+    }
+
+    public void UpdateEasyTierComponent()
+    {
+        if (InSession || IsEasyTierBusy || EasyTierBinary.IsBusy) return;
+        EasyTierError = null;
+        ConnectionError = null;
+        SessionEndReason = null;
+
+        var cts = new CancellationTokenSource();
+        easyTierStartCts = cts;
+        var token = cts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                EasyTierStatusMessage = "正在更新 EasyTier 组件...";
+                await EasyTierBinary.EnsureAvailableAsync(token, forceRedownload: true).ConfigureAwait(false);
+                _ = Plugin.Framework.Run(() =>
+                {
+                    if (!ReferenceEquals(easyTierStartCts, cts))
+                    {
+                        cts.Dispose();
+                        return;
+                    }
+                    easyTierStartCts = null;
+                    cts.Dispose();
+                    EasyTierStatusMessage = null;
+                    LobbyChanged?.Invoke();
+                });
+            }
+            catch (OperationCanceledException)
+            {
+                _ = Plugin.Framework.Run(() => CleanupFailedEasyTierStart(cts, null));
+            }
+            catch (Exception ex)
+            {
+                DiagnosticLog.Warn($"[EasyTier] Component update failed: {ex.Message}");
+                _ = Plugin.Framework.Run(() => CleanupFailedEasyTierStart(cts, ex.Message));
+            }
+        }, CancellationToken.None);
+    }
+
+    public void UninstallEasyTierComponent()
+    {
+        if (InSession) return;
+        CancelEasyTierStartup();
+        EasyTier.Stop();
+        EasyTierError = EasyTierBinary.Uninstall();
+        LobbyChanged?.Invoke();
+    }
+
+    private void CleanupFailedEasyTierStart(CancellationTokenSource cts, string? error)
+    {
+        if (!ReferenceEquals(easyTierStartCts, cts))
+        {
+            cts.Dispose();
+            return;
+        }
+        easyTierStartCts = null;
+        cts.Dispose();
+        EasyTierStatusMessage = null;
+        EasyTier.Stop();
+        Embedded.Stop();
+        if (!string.IsNullOrEmpty(error))
+            EasyTierError = error;
+        LobbyChanged?.Invoke();
+    }
+
+    private void HostSessionCore(string relayUrl, MultiplayerTransport transport = MultiplayerTransport.None)
+    {
+        ActiveTransport = transport;
         ConnectionError = null;
         peerSecret = RelayWire.RelayCredential(Plugin.Config.EnsurePeerSecret(), relayUrl);
         MyPeerId = RelayWire.PeerId(peerSecret);
@@ -301,16 +514,29 @@ public sealed partial class MultiplayerManager : IDisposable
         LobbyChanged?.Invoke();
     }
 
-    public void JoinSession(string relayUrl, string code) => JoinSessionCore(relayUrl, code, redirected: false);
+    public void JoinSession(string relayUrl, string code)
+    {
+        var transport = EmbeddedRelay.IsRadminHostUrl(relayUrl)
+                        || string.Equals(code.Trim(), EmbeddedRelay.DirectSessionCode, StringComparison.OrdinalIgnoreCase)
+            ? MultiplayerTransport.Radmin
+            : MultiplayerTransport.None;
+        JoinSessionCore(relayUrl, code, redirected: false, transport, preserveEasyTier: false);
+    }
 
-    private void JoinSessionCore(string relayUrl, string code, bool redirected)
+    private void JoinSessionCore(
+        string relayUrl,
+        string code,
+        bool redirected,
+        MultiplayerTransport transport = MultiplayerTransport.None,
+        bool preserveEasyTier = false)
     {
         var normalized = code.Trim().ToUpperInvariant();
         // Rejoining the session we are already on must not announce a leave first: that message
         // races our own Hello, and a host that reads it second drops us straight back out.
         var rejoining = SessionCode == normalized && RelayUrl != null
                         && Configuration.OriginOf(RelayUrl) == Configuration.OriginOf(relayUrl);
-        LeaveSessionInternal(notifyOthers: !rejoining);
+        LeaveSessionInternal(notifyOthers: !rejoining, preserveEasyTier: preserveEasyTier);
+        ActiveTransport = transport;
         joinRedirected = redirected;
         ConnectionError = null;
         peerSecret = RelayWire.RelayCredential(Plugin.Config.EnsurePeerSecret(), relayUrl);
@@ -364,8 +590,21 @@ public sealed partial class MultiplayerManager : IDisposable
 
     public void LeaveSession() => LeaveSessionInternal(notifyOthers: true);
 
-    private void LeaveSessionInternal(bool notifyOthers)
+    private void LeaveSessionInternal(bool notifyOthers, bool preserveEasyTier = false)
     {
+        if (!preserveEasyTier)
+        {
+            var cts = easyTierStartCts;
+            easyTierStartCts = null;
+            if (cts != null)
+            {
+                try { cts.Cancel(); } catch { /* ignore */ }
+                cts.Dispose();
+            }
+            EasyTierBinary.Cancel();
+            EasyTierStatusMessage = null;
+        }
+
         var wasHost = IsHost;
         if (SessionCode != null)
             DiagnosticLog.Info($"[Multiplayer] Leaving session {SessionCode} (was {(wasHost ? "host" : "peer")}, notifyOthers={notifyOthers}).");
@@ -392,24 +631,38 @@ public sealed partial class MultiplayerManager : IDisposable
             if (stream != null) ended = stream.Number(ended);
             LanDiscovery.StopBroadcasting();
             var embeddedServer = Embedded.DetachServer();
+            var detachedEasyTier = preserveEasyTier ? null : EasyTier.DetachRunningProcess();
             _ = Task.Run(async () =>
             {
                 try { await hostRelay.SendAsync(ended).ConfigureAwait(false); }
                 catch { /* best-effort */ }
-                if (embeddedServer != null)
+                if (embeddedServer != null || detachedEasyTier != null)
                 {
                     try { await Task.Delay(250).ConfigureAwait(false); }
                     catch { /* best-effort */ }
                 }
                 hostRelay.Dispose();
                 Embedded.StopDetachedServer(embeddedServer);
+                detachedEasyTier?.Dispose();
             });
         }
         else if (!wasHost && notifyOthers && relay is { IsConnected: true } peerRelay)
         {
             MpMessage ended = new SessionEndedMessage(MyPeerId);
             if (stream != null) ended = stream.Number(ended);
-            _ = peerRelay.SendAsync(ended).ContinueWith(_ => peerRelay.Dispose());
+            var detachedEasyTier = preserveEasyTier ? null : EasyTier.DetachRunningProcess();
+            _ = Task.Run(async () =>
+            {
+                try { await peerRelay.SendAsync(ended).ConfigureAwait(false); }
+                catch { /* best-effort */ }
+                if (detachedEasyTier != null)
+                {
+                    try { await Task.Delay(150).ConfigureAwait(false); }
+                    catch { /* best-effort */ }
+                }
+                peerRelay.Dispose();
+                detachedEasyTier?.Dispose();
+            });
             LanDiscovery.StopBroadcasting();
             Embedded.Stop();
         }
@@ -418,9 +671,14 @@ public sealed partial class MultiplayerManager : IDisposable
             relay?.Dispose();
             LanDiscovery.StopBroadcasting();
             Embedded.Stop();
+            if (!preserveEasyTier)
+                EasyTier.Stop();
         }
         relay = null;
         stream = null;
+
+        if (!preserveEasyTier)
+            ActiveTransport = MultiplayerTransport.None;
 
         running = false;
         IsHost = false;
@@ -477,7 +735,10 @@ public sealed partial class MultiplayerManager : IDisposable
 
     public void Dispose()
     {
+        CancelEasyTierStartup();
         LeaveSession();
+        EasyTier.Dispose();
+        EasyTierBinary.Dispose();
         LanDiscovery.Dispose();
     }
 

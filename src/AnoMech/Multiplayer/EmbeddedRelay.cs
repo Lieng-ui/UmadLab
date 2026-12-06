@@ -33,7 +33,7 @@ public sealed record LocalNetworkAddress(
     bool IsVirtualLan)
 {
     public string DisplayLabel =>
-        IsRadmin ? $"蓝灯 (Radmin VPN) · {Ip}"
+        IsRadmin ? $"Radmin · {Ip}"
         : IsVirtualLan ? $"虚拟局域网 ({InterfaceName}) · {Ip}"
         : $"局域网 ({InterfaceName}) · {Ip}";
 }

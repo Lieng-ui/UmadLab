@@ -5,6 +5,19 @@
 
 ---
 
+## 0.3.1.0 — 2026-12-06
+
+<!-- 待补充：本版更新说明由维护者手写。
+内部提交摘要（仅供参考，确认对外措辞后删除本注释）：
+联机改用 EasyTier（v2.6.4）做 P2P 隧道：新增 EasyTierDownloader / EasyTierRoomCode /
+EasyTierTunnel，首次使用会把 easytier-windows-x86_64-v2.6.4.zip 下载到本地后运行
+（上游 GitHub Releases，带 gh-proxy / hk.gh-proxy / ghfast.top 三个国内镜像依次回退）。
+MultiplayerManager、EmbeddedRelay、分发逻辑与多人面板、主界面随之调整。
+⚠ 提醒：这是运行时下载并运行第三方可执行文件，杀毒软件可能报警；
+   且 NOTICE.txt 只声明"随包分发的库"，EasyTier 并未打包，如需披露可另加一句。 -->
+
+- 待补充
+
 ## 0.3.0.0 — 2026-12-06
 
 - 已支持联机

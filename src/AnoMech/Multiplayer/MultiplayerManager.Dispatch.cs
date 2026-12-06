@@ -80,10 +80,13 @@ public sealed partial class MultiplayerManager
             }
             if (!IsHost && IsConnectionRefused(failure))
             {
+                var wasEasyTier = ActiveTransport == MultiplayerTransport.EasyTier;
                 DiagnosticLog.Warn("[Multiplayer] Disconnected with connection refused -- host closed room.");
                 LeavePeerStay();
                 LeaveSessionInternal(notifyOthers: false);
-                SessionEndReason = "无法连接房主（房间已关闭或蓝灯未连通）。";
+                SessionEndReason = wasEasyTier
+                    ? "无法连接房主（房间已关闭或 EasyTier 通道未连通）。"
+                    : "无法连接房主（房间已关闭或 Radmin 未连通）。";
                 LobbyChanged?.Invoke();
                 return;
             }

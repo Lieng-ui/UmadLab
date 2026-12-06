@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
@@ -25,6 +26,13 @@ internal sealed class MultiplayerUi
         JoinRoom,
     }
 
+    private enum TransportPage
+    {
+        Select,
+        EasyTier,
+        Radmin,
+    }
+
     internal static readonly Vector4 GoodColor = new(0.4f, 0.9f, 0.4f, 1f);
     internal static readonly Vector4 WarnColor = new(1f, 0.7f, 0.3f, 1f);
     internal static readonly Vector4 BadColor = new(1f, 0.4f, 0.4f, 1f);
@@ -35,8 +43,11 @@ internal sealed class MultiplayerUi
 
     private readonly Plugin plugin;
     private readonly MultiplayerManager mp;
+    private TransportPage transportPage = TransportPage.Select;
     private LobbyView lobbyView = LobbyView.Home;
     private string? embeddedError;
+    private string easyTierRoomCode = string.Empty;
+    private long easyTierCopiedUntilMs;
     private long lastAutoProbeTickMs;
 
     internal MultiplayerUi(Plugin plugin)
@@ -63,14 +74,26 @@ internal sealed class MultiplayerUi
 
         if (!mp.InSession)
         {
-            DrawLobbyTab(radmin, scale);
+            switch (transportPage)
+            {
+                case TransportPage.EasyTier:
+                    DrawEasyTierLobbyTab(scale);
+                    break;
+                case TransportPage.Radmin:
+                    DrawRadminLobbyTab(radmin, scale);
+                    break;
+                default:
+                    DrawTransportSelectView(radmin, scale);
+                    break;
+            }
             return;
         }
 
         lobbyView = LobbyView.Home;
         embeddedError = null;
+        mp.EasyTierError = null;
         DrawSessionStrip();
-        DrawSessionMessages(selection);
+        DrawSessionMessages(selection, showStartBlocked: false);
 
         ImGui.Spacing();
         ImGui.Separator();
@@ -94,6 +117,27 @@ internal sealed class MultiplayerUi
                 }
             }
 
+            if (mp.ActiveTransport == MultiplayerTransport.EasyTier && mp.EasyTierRoomCode is { Length: > 0 } roomCode)
+            {
+                SettingsGrid.Row("房间码");
+                ImGui.AlignTextToFramePadding();
+                var preview = roomCode.Length > 28 ? roomCode[..28] + "..." : roomCode;
+                ImGui.TextColored(CodeColor, preview);
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip(roomCode);
+                ImGui.SameLine();
+                if (ImGui.SmallButton("复制房间码##mp_et_copy"))
+                {
+                    ImGui.SetClipboardText(roomCode);
+                    easyTierCopiedUntilMs = Environment.TickCount64 + 2000;
+                }
+                if (Environment.TickCount64 < easyTierCopiedUntilMs)
+                {
+                    ImGui.SameLine();
+                    ImGui.TextColored(GoodColor, "已复制");
+                }
+            }
+
             SettingsGrid.Row($"房间中（{mp.Session.Names.Count}/8）");
             DrawRoomMembers(mp, radmin);
 
@@ -101,7 +145,9 @@ internal sealed class MultiplayerUi
         }
 
         ImGui.Spacing();
-        ImGui.TextDisabled("请确认已加入同一蓝灯网络");
+        ImGui.TextDisabled(mp.ActiveTransport == MultiplayerTransport.EasyTier
+            ? "将房间码发给队友即可加入当前房间。"
+            : "请确认已加入同一 Radmin 网络");
         ImGui.TextDisabled("请房主在左侧选择模拟阶段，调节相关设置，完成后点击开始。");
     }
 
@@ -144,8 +190,8 @@ internal sealed class MultiplayerUi
                 {
                     selfColor = BadColor;
                     selfTooltip = mp.Embedded.IsRunning
-                        ? "蓝灯 (Radmin VPN) 已关闭或离线，队友将无法连接当前房间。"
-                        : "蓝灯 (Radmin VPN) 已关闭或离线，与房主的连接已断开。";
+                        ? "Radmin 已关闭或离线，队友将无法连接当前房间。"
+                        : "Radmin 已关闭或离线，与房主的连接已断开。";
                 }
                 else
                 {
@@ -187,20 +233,276 @@ internal sealed class MultiplayerUi
         }
     }
 
-    private void DrawLobbyTab(RadminStatus radmin, float scale)
+    private void DrawTransportSelectView(RadminStatus radmin, float scale)
     {
+        ImGui.TextUnformatted("选择联机方式");
+
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Spacing();
+
+        var buttonSize = new Vector2(168f * scale, 36f * scale);
+        MainWindow.PushSemanticColors(MainWindow.StartColor);
+        if (ImGui.Button("使用 EasyTier 联机###mp-select-easytier", buttonSize))
+        {
+            transportPage = TransportPage.EasyTier;
+            lobbyView = LobbyView.Home;
+            mp.EasyTierError = null;
+        }
+        MainWindow.PopSemanticColors();
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("直接通过房间码进行联机");
+
+        ImGui.SameLine();
+
+        if (ImGui.Button("使用 Radmin 联机###mp-select-radmin", buttonSize))
+        {
+            transportPage = TransportPage.Radmin;
+            lobbyView = LobbyView.Home;
+            embeddedError = null;
+        }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("通过外置RadminVPN组成虚拟局域网后进行联机");
+
+        ImGui.Spacing();
+        ImGui.TextDisabled("EasyTier：输入房间码直连 · ");
+        ImGui.SameLine(0f, 0f);
+        if (mp.EasyTierBinary.State == EasyTierDownloadState.Downloading)
+            ImGui.TextColored(WarnColor, "下载中");
+        else if (mp.EasyTierBinary.IsReady)
+            ImGui.TextColored(GoodColor, "已就绪");
+        else
+            ImGui.TextColored(MutedColor, "首次使用自动下载");
+
+        ImGui.TextDisabled("Radmin：需额外自行安装RadminVPN · ");
+        ImGui.SameLine(0f, 0f);
         switch (radmin.Kind)
         {
             case RadminStatusKind.Ready:
-                ImGui.TextColored(GoodColor, $"● 蓝灯已上线 · {radmin.Ip}（请确认已加入同一蓝灯网络）");
+                ImGui.TextColored(GoodColor, "已上线");
                 break;
             case RadminStatusKind.NotRunning:
-                ImGui.TextColored(BadColor, "● 未检测到蓝灯（请先启动 Radmin VPN）");
+                ImGui.TextColored(BadColor, "未检测到");
                 break;
             default:
-                ImGui.TextColored(WarnColor, "● 蓝灯已离线（请在蓝灯内点击电源开关上线）");
+                ImGui.TextColored(MutedColor, "已离线");
                 break;
         }
+
+        if (mp.SessionEndReason is { } endReason)
+        {
+            ImGui.Spacing();
+            ImGui.TextColored(WarnColor, endReason);
+        }
+    }
+
+    private void DrawEasyTierLobbyTab(float scale)
+    {
+        if (lobbyView == LobbyView.Home)
+        {
+            if (ImGui.SmallButton("‹ 返回##mp_et_back_select"))
+            {
+                mp.CancelEasyTierStartup();
+                mp.EasyTierError = null;
+                transportPage = TransportPage.Select;
+                return;
+            }
+            ImGui.SameLine();
+            ImGui.TextUnformatted("EasyTier 联机");
+            ImGui.Spacing();
+        }
+
+        var dlState = mp.EasyTierBinary.State;
+        if (dlState == EasyTierDownloadState.Downloading)
+        {
+            var totalBytes = mp.EasyTierBinary.TotalBytes;
+            var dlBytes = mp.EasyTierBinary.DownloadedBytes;
+            var pct = totalBytes > 0 ? (int)MathF.Round(mp.EasyTierBinary.Progress * 100f) : 0;
+            var dlMb = dlBytes / (1024f * 1024f);
+            var totalMb = MathF.Max(totalBytes, EasyTierDownloader.ExpectedZipBytes) / (1024f * 1024f);
+            ImGui.TextColored(WarnColor, $"● 正在下载 EasyTier 组件... {pct}% ({dlMb:F1} / {totalMb:F1} MB)");
+            ImGui.ProgressBar(mp.EasyTierBinary.Progress, new Vector2(220f * scale, 12f * scale), string.Empty);
+            ImGui.SameLine();
+            if (ImGui.SmallButton("取消##mp_et_cancel_dl"))
+                mp.CancelEasyTierStartup();
+        }
+        else if (dlState == EasyTierDownloadState.Verifying)
+        {
+            ImGui.TextColored(WarnColor, "● 正在校验 EasyTier 组件...");
+        }
+        else if (mp.IsEasyTierBusy)
+        {
+            ImGui.TextColored(WarnColor, $"● {mp.EasyTierStatusMessage ?? "正在建立 EasyTier 通道..."}");
+            ImGui.SameLine();
+            if (ImGui.SmallButton("取消##mp_et_cancel_start"))
+                mp.CancelEasyTierStartup();
+        }
+        else if (mp.EasyTierBinary.IsReady)
+        {
+            ImGui.TextColored(GoodColor, "● EasyTier 已就绪");
+            ImGui.SameLine();
+            if (ImGui.SmallButton("更新##mp_et_update"))
+                mp.UpdateEasyTierComponent();
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip($"重新下载并校验当前版本 EasyTier 组件（{EasyTierDownloader.Version}）。");
+            ImGui.SameLine();
+            if (ImGui.SmallButton("卸载##mp_et_uninstall"))
+                mp.UninstallEasyTierComponent();
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("删除本地下载的 EasyTier 组件文件，下次使用时可自动重新下载。");
+        }
+        else
+        {
+            ImGui.TextColored(MutedColor, "● EasyTier 未下载（首次建房或加入时将自动下载，约 31 MB）");
+            if (mp.EasyTierBinary.HasInstalledFiles)
+            {
+                ImGui.SameLine();
+                if (ImGui.SmallButton("卸载##mp_et_uninstall_partial"))
+                    mp.UninstallEasyTierComponent();
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip("清理本地残留的 EasyTier 文件。");
+            }
+        }
+
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Spacing();
+
+        if (lobbyView == LobbyView.JoinRoom)
+            DrawEasyTierJoinView(scale);
+        else
+            DrawEasyTierHomeView(scale);
+    }
+
+    private void DrawEasyTierHomeView(float scale)
+    {
+        var busy = mp.IsEasyTierBusy || mp.EasyTierBinary.IsBusy;
+        var buttonSize = new Vector2(140f * scale, 32f * scale);
+
+        ImGui.BeginDisabled(busy);
+        MainWindow.PushSemanticColors(MainWindow.StartColor);
+        if (ImGui.Button("创建房间###mp-et-host", buttonSize))
+        {
+            UseCharacterName();
+            mp.HostEasyTierSession(Plugin.Config.EmbeddedRelayPort);
+        }
+        MainWindow.PopSemanticColors();
+
+        ImGui.SameLine();
+
+        if (ImGui.Button("加入房间###mp-et-open-join", buttonSize))
+        {
+            mp.EasyTierError = null;
+            lobbyView = LobbyView.JoinRoom;
+        }
+        ImGui.EndDisabled();
+
+        ImGui.Spacing();
+        ImGui.TextDisabled("房主创建房间后会生成房间码，发给队友即可加入。");
+
+        DrawEasyTierFeedback();
+    }
+
+    private void DrawEasyTierJoinView(float scale)
+    {
+        var busy = mp.IsEasyTierBusy || mp.EasyTierBinary.IsBusy;
+        if (ImGui.SmallButton("‹ 返回##mp_et_back_join"))
+        {
+            mp.CancelEasyTierStartup();
+            mp.EasyTierError = null;
+            lobbyView = LobbyView.Home;
+            return;
+        }
+        ImGui.SameLine();
+        ImGui.TextUnformatted("加入房间");
+
+        ImGui.Spacing();
+
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextUnformatted("房间码");
+        ImGui.SameLine();
+        ImGui.BeginDisabled(busy);
+        ImGui.SetNextItemWidth(200f * scale);
+        ImGui.InputTextWithHint("##mp_et_room_code", "输入或粘贴房主房间码", ref easyTierRoomCode, 256);
+        ImGui.SameLine();
+        if (ImGui.Button("粘贴##mp_et_paste"))
+            easyTierRoomCode = (ImGui.GetClipboardText() ?? string.Empty).Trim();
+        ImGui.SameLine();
+
+        var hasCode = !string.IsNullOrWhiteSpace(easyTierRoomCode);
+        ImGui.BeginDisabled(!hasCode);
+        MainWindow.PushSemanticColors(MainWindow.StartColor);
+        if (ImGui.Button("加入###mp_et_join_confirm"))
+        {
+            UseCharacterName();
+            mp.JoinEasyTierSession(easyTierRoomCode);
+        }
+        MainWindow.PopSemanticColors();
+        ImGui.EndDisabled();
+        if (!hasCode && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip("请先输入或粘贴房主提供的 EasyTier 房间码。");
+        ImGui.EndDisabled();
+
+        DrawEasyTierFeedback();
+    }
+
+    private void DrawEasyTierFeedback()
+    {
+        if (mp.EasyTierError is { } etErr)
+        {
+            ImGui.Spacing();
+            ImGui.TextColored(BadColor, etErr);
+        }
+        else if (mp.ConnectionError is { } err)
+        {
+            ImGui.Spacing();
+            ImGui.TextColored(BadColor, $"连接失败：{err}");
+        }
+        else if (mp.SessionEndReason is { } endReason)
+        {
+            ImGui.Spacing();
+            ImGui.TextColored(WarnColor, endReason);
+        }
+    }
+
+    private void DrawRadminLobbyTab(RadminStatus radmin, float scale)
+    {
+        if (lobbyView == LobbyView.Home)
+        {
+            if (ImGui.SmallButton("‹ 返回##mp_radmin_back_select"))
+            {
+                transportPage = TransportPage.Select;
+                embeddedError = null;
+                return;
+            }
+            ImGui.SameLine();
+            ImGui.TextUnformatted("Radmin 联机");
+            ImGui.Spacing();
+        }
+
+        switch (radmin.Kind)
+        {
+            case RadminStatusKind.Ready:
+                ImGui.TextColored(GoodColor, $"● Radmin已上线 · {radmin.Ip}");
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip("请确认已加入同一 Radmin 网络");
+                break;
+            case RadminStatusKind.NotRunning:
+                ImGui.TextColored(BadColor, "● 未检测到Radmin");
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip("请开启Radmin");
+                break;
+            default:
+                ImGui.TextColored(MutedColor, "● Radmin已离线");
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip("请开启Radmin");
+                break;
+        }
+        ImGui.SameLine();
+        if (ImGui.SmallButton("Radmin官网##mp_radmin_website"))
+            OpenExternalUrl("https://www.radmin-lan.cn/");
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("打开 Radmin VPN 官网：https://www.radmin-lan.cn/");
 
         ImGui.Spacing();
         ImGui.Separator();
@@ -215,9 +517,7 @@ internal sealed class MultiplayerUi
     private void DrawHomeLobbyView(RadminStatus radmin, float scale)
     {
         var ready = radmin.Kind == RadminStatusKind.Ready;
-        var blockedTip = radmin.Kind == RadminStatusKind.NotRunning
-            ? "请先启动 Radmin VPN 并上线后再使用。"
-            : "蓝灯当前处于离线状态，请在 Radmin VPN 内点击电源开关上线。";
+        const string blockedTip = "请开启Radmin";
 
         var buttonSize = new Vector2(140f * scale, 32f * scale);
         ImGui.BeginDisabled(!ready);
@@ -228,8 +528,8 @@ internal sealed class MultiplayerUi
             if (latest.Kind != RadminStatusKind.Ready)
             {
                 embeddedError = latest.Kind == RadminStatusKind.NotRunning
-                    ? "请先启动 Radmin VPN（蓝灯）并上线后再创建房间。"
-                    : "检测到蓝灯当前已离线，请先在 Radmin VPN 内上线。";
+                    ? "请先启动 Radmin 并上线后再创建房间。"
+                    : "检测到 Radmin 当前已离线，请先在 Radmin 内上线。";
             }
             else
             {
@@ -290,7 +590,7 @@ internal sealed class MultiplayerUi
 
         if (radmin.Kind != RadminStatusKind.Ready)
         {
-            ImGui.TextColored(WarnColor, "蓝灯当前未在线，请先在蓝灯内上线后再搜索房间。");
+            ImGui.TextColored(MutedColor, "Radmin 当前未在线，请先开启 Radmin 后再搜索房间。");
             return;
         }
 
@@ -304,7 +604,7 @@ internal sealed class MultiplayerUi
         var rooms = mp.LanDiscovery.GetRooms();
         if (rooms.Count == 0)
         {
-            ImGui.TextDisabled("正在搜索当前蓝灯网络内的房间...（若未出现，请确认已与房主加入同一蓝灯网络）");
+            ImGui.TextDisabled("正在搜索当前 Radmin 网络内的房间...（若未出现，请确认已与房主加入同一 Radmin 网络）");
         }
         else if (ImGui.BeginTable("##mp_lan_rooms", 3, ImGuiTableFlags.SizingFixedFit))
         {
@@ -467,25 +767,33 @@ internal sealed class MultiplayerUi
             {
                 color = BadColor;
                 tooltip = mp.Embedded.IsRunning
-                    ? "蓝灯 (Radmin VPN) 已关闭或离线，队友将无法连接当前房间。"
-                    : "蓝灯 (Radmin VPN) 已关闭或离线，与房主的连接已断开。";
+                    ? "Radmin 已关闭或离线，队友将无法连接当前房间。"
+                    : "Radmin 已关闭或离线，与房主的连接已断开。";
             }
             else if (mp.IsHostStale)
             {
                 color = BadColor;
-                tooltip = $"长时间未收到房主响应（{mp.SecondsSinceHostMessage:F0} 秒），房主可能已掉线或蓝灯离线。";
+                tooltip = mp.ActiveTransport == MultiplayerTransport.EasyTier
+                    ? $"长时间未收到房主响应（{mp.SecondsSinceHostMessage:F0} 秒），房主可能已掉线或 EasyTier 通道中断。"
+                    : $"长时间未收到房主响应（{mp.SecondsSinceHostMessage:F0} 秒），房主可能已掉线或 Radmin 离线。";
             }
             else
             {
                 var isPrivateDirect = mp.Embedded.IsRunning || IsDirectPrivateOrRadminUrl(mp.RelayUrl);
                 color = (mp.IsEncrypted || isPrivateDirect) ? GoodColor : WarnColor;
-                if (mp.Embedded.IsRunning)
+                if (mp.ActiveTransport == MultiplayerTransport.EasyTier)
                 {
-                    tooltip = "已连接本机中继服务（通过蓝灯隧道进行局域网联机）。";
+                    tooltip = mp.IsHost
+                        ? "已连接本机中继服务（通过 EasyTier 加密隧道联机）。"
+                        : "已通过 EasyTier 加密隧道连接到房主。";
+                }
+                else if (mp.Embedded.IsRunning)
+                {
+                    tooltip = "已连接本机中继服务（通过 Radmin 隧道进行局域网联机）。";
                 }
                 else if (isPrivateDirect)
                 {
-                    tooltip = "已连接蓝灯 / 局域网中继服务器。";
+                    tooltip = "已连接 Radmin / 局域网中继服务器。";
                 }
                 else
                 {
@@ -559,12 +867,12 @@ internal sealed class MultiplayerUi
     }
 
     // Warnings and errors, between the session strip and Start.
-    internal void DrawSessionMessages(ScenarioSelection? selection, UmadEncounterChain? chain = null)
+    internal void DrawSessionMessages(ScenarioSelection? selection, UmadEncounterChain? chain = null, bool showStartBlocked = true)
     {
         if (mp.IsRadminRequiredAndOffline)
             ImGui.TextColored(BadColor, mp.Embedded.IsRunning
-                ? "⚠ 检测到蓝灯 (Radmin VPN) 已关闭或离线，队友将无法连接当前房间！"
-                : "⚠ 检测到蓝灯 (Radmin VPN) 已关闭或离线，当前房间连接已断开！");
+                ? "⚠ 检测到 Radmin 已关闭或离线，队友将无法连接当前房间！"
+                : "⚠ 检测到 Radmin 已关闭或离线，当前房间连接已断开！");
 
         if (mp.IsHostConnecting) return;
         if (!mp.IsHost && !mp.EverHeardFromHost)
@@ -582,7 +890,9 @@ internal sealed class MultiplayerUi
         }
         else if (mp.IsHostStale && !mp.IsRadminRequiredAndOffline)
         {
-            ImGui.TextColored(BadColor, $"⚠ 长时间未收到房主响应（{mp.SecondsSinceHostMessage:F0} 秒），房主可能已掉线或蓝灯离线！");
+            ImGui.TextColored(BadColor, mp.ActiveTransport == MultiplayerTransport.EasyTier
+                ? $"⚠ 长时间未收到房主响应（{mp.SecondsSinceHostMessage:F0} 秒），房主可能已掉线或 EasyTier 通道中断！"
+                : $"⚠ 长时间未收到房主响应（{mp.SecondsSinceHostMessage:F0} 秒），房主可能已掉线或 Radmin 离线！");
         }
 
         // Shown with both checksums rather than as a silently rejected Claim.
@@ -602,7 +912,9 @@ internal sealed class MultiplayerUi
                 ImGui.TextColored(CodeColor, $"等待 {waitingOn} 状态稳定...");
             else if (mp.StartCheckFailureReason is { } startFail)
                 ImGui.TextColored(BadColor, startFail);
-            else if (mp.IsConnected && !mp.IsRadminRequiredAndOffline
+            else if (showStartBlocked
+                     && mp.IsConnected
+                     && !mp.IsRadminRequiredAndOffline
                      && (chain != null ? StartBlockedReasonForChain(chain) : StartBlockedReason(selection)) is { } blocked
                      && !mp.Session.Started)
                 ImGui.TextColored(WarnColor, $"⚠ {blocked}");
@@ -651,7 +963,7 @@ internal sealed class MultiplayerUi
     private string? CommonStartBlockedReason()
     {
         if (!mp.IsConnected) return "尚未连接到中继服务器。";
-        if (mp.IsRadminRequiredAndOffline) return "蓝灯 (Radmin VPN) 已关闭或离线，请先重新上线后再开始。";
+        if (mp.IsRadminRequiredAndOffline) return "Radmin 已关闭或离线，请先重新上线后再开始。";
         if (mp.IsReadyCheckActive) return "正在等待全员准备确认...";
         if (mp.Session.Names.Keys.Any(mp.IsVersionMismatched))
             return "有成员的插件版本不一致，开始前全员需保持一致。";
@@ -689,6 +1001,18 @@ internal sealed class MultiplayerUi
 
     // The mechanic a given player carries (a number, an Accretion, a tether) is a different
     // question from the fight-wide rolls, so it gets its own dialog.
+    private static void OpenExternalUrl(string url)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Warn($"[MultiplayerUi] Failed to open URL {url}: {ex.Message}");
+        }
+    }
+
     private static void DrawAssignMechanicsButton(IScenario scenario, bool locked, string lockedReason)
     {
         if (!scenario.HasPerPlayerSettings) return;
