@@ -784,7 +784,7 @@ public static class UmadActions
     {
         Cast = new() { AnimationLock = 1.1f, FaceTarget = false },
         Area = new() { AdjustTargets = (ctx, hits) => hits.Where(h => !IsTank(ctx, h)).ToList() },
-        Effects = [Damage(MagicVulns, split: Falloff(15f)), MagicVulnerabilityUp],
+        Effects = [Damage(MagicVulns, TankBuster), MagicVulnerabilityUp],
         Timing = new() { DamageDelay = 0.62f },
     };
 

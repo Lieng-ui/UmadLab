@@ -25,6 +25,7 @@ public sealed partial class MultiplayerManager
     private void OnActed(PlayerAction action)
     {
         if (!running || action.ActionType != ActionType.Action || MyClaimedRole is not { } seat) return;
+        if (!LimitBreakHandler.IsLimitBreak(action.ActionId)) return;
         if (IsHost)
         {
             if (hostScenarioStarted) ShowAction(seat, action.Step, action.ActionId, ObjectIdOf(action.TargetId), action.CastSeconds);
@@ -37,7 +38,7 @@ public sealed partial class MultiplayerManager
     private void OnPeerActed(ActedMessage acted)
     {
         if (Session.RoleOf(acted.PeerId) is not { } seat || !running || !hostScenarioStarted) return;
-        if (!Enum.IsDefined(acted.Step) || acted.ActionType != ActionType.Action || !SimAssets.AllowAction(acted.ActionId, "a player's action")) return;
+        if (!Enum.IsDefined(acted.Step) || acted.ActionType != ActionType.Action || !LimitBreakHandler.IsLimitBreak(acted.ActionId) || !SimAssets.AllowAction(acted.ActionId, "a player's action")) return;
         ShowAction(seat, acted.Step, acted.ActionId, HostObjectOf(acted.Target), NetGuard.Clamp(acted.CastSeconds, 0f, NetGuard.MaxPlayerCastSeconds));
         // The party has one gauge, the host's, which every client shows: a peer's own client only
         // emptied its copy.

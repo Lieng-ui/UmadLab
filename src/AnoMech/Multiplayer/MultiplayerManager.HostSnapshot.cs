@@ -110,7 +110,7 @@ public sealed partial class MultiplayerManager
         _ = Send(new PingMessage(sentAt, streamSent, streamReceived, HostRunClock()));
 
         peerStatuses.Clear();
-        foreach (var peerId in Session.ClaimedBy.Values.Distinct())
+        foreach (var peerId in Session.Names.Keys)
         {
             if (peerId == MyPeerId || !peerLastSeenMs.TryGetValue(peerId, out var lastSeen)) continue;
             var latency = peerLatencyMs.TryGetValue(peerId, out var ms) ? ms : (float?)null;
@@ -162,7 +162,7 @@ public sealed partial class MultiplayerManager
         foreach (var peerId in Session.ClaimedBy.Values)
         {
             if (peerId == MyPeerId || IsPeerStale(peerId) || PingsBehindMs(peerId) <= MaxBehindMs) continue;
-            var reason = $"{Session.NameOf(peerId)} fell more than {MaxBehindMs / 1000} seconds behind";
+            var reason = $"{Session.NameOf(peerId)} 网络延迟超过 {MaxBehindMs / 1000} 秒";
             DiagnosticLog.Warn($"[Multiplayer] {reason} -- ending the run for everyone.");
             Plugin.Game.Leave();
             BroadcastRunEnded(returnedToInn: true, reason);

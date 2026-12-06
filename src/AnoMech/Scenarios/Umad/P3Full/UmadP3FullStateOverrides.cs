@@ -30,6 +30,12 @@ public enum P3ThunderSwapOrder
     StThenMt = 1,
 }
 
+public enum P3TankLbUser
+{
+    Mt = 0,
+    St = 1,
+}
+
 public sealed class UmadP3FullStateOverrides
 {
     public float CountdownSeconds { get; set; } = 5.0f;
@@ -47,6 +53,7 @@ public sealed class UmadP3FullStateOverrides
     public P3ThunderSwapOrder Thunder3Swap { get; set; } = P3ThunderSwapOrder.MtThenSt;
     public P3ThunderSoloTank Thunder4Solo { get; set; } = P3ThunderSoloTank.St;
     public P3ThunderSwapOrder Thunder5Swap { get; set; } = P3ThunderSwapOrder.StThenMt;
+    public P3TankLbUser TankLbUser { get; set; } = P3TankLbUser.Mt;
     public float ChaosKillDelayAfterBigBangSec { get; set; } = 12.5f;
     public float ExdeathKillDelayAfterChaosSec { get; set; } = 6.0f;
     public bool EnableCheatSheet { get; set; } = true;
@@ -97,5 +104,6 @@ public sealed class UmadP3FullStateOverrides
         Thunder3Swap = P3ThunderSwapOrder.MtThenSt;
         Thunder4Solo = P3ThunderSoloTank.St;
         Thunder5Swap = P3ThunderSwapOrder.StThenMt;
+        TankLbUser = P3TankLbUser.Mt;
     }
 }

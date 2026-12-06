@@ -194,6 +194,15 @@ public sealed class SimWorld : ISimObject, IDisposable
         Announced?.Invoke(text);
     }
 
+    public event Action<PartyRole?, string>? RoleChatEmitted;
+
+    public void PrintRoleChat(PartyRole? targetRole, string text)
+    {
+        if (targetRole is null || targetRole == Party.PlayerRole)
+            Plugin.ChatGui?.Print(text);
+        RoleChatEmitted?.Invoke(targetRole, text);
+    }
+
     // The run failed without anyone dying, e.g. a puzzle retail only punishes minutes later. Play
     // the mechanic out as retail does; `freeze` when the scenario can't go on from here, which
     // freezes the run 5s later as a death does.

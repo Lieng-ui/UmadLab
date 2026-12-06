@@ -257,7 +257,7 @@ public sealed unsafe partial class ZoneControl
         if (player.IsCasting) return $"casting {Natives.Data.ActionName(player.CastActionId)}";
         if (zoneChangePressedAt is { } pressed)
             return $"{Natives.Data.ActionName(zoneChangeActionId)} was used {Stopwatch.GetElapsedTime(pressed).TotalSeconds:F0}s ago and has not resolved";
-        if (IsPlayerBusy()) return "busy (cutscene, NPC event, crafting, trading, zoning, combat, mounted, queued, etc.)";
+        if (IsPlayerBusy()) return "busy";
         // The server keeps a pose or an accessory through the run, which the run's own moves and
         // actions would end only on the client.
         if (c[ConditionFlag.Emoting] || c[ConditionFlag.InThatPosition]) return "seated, dozing or in an emote";

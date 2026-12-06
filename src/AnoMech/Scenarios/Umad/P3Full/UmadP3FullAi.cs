@@ -49,7 +49,7 @@ public sealed class UmadP3FullAi : IScenarioAi<UmadP3FullState>
         ai.Move(cd + T0 + LcBase + 4.2f, UmbraBaitOut, arrivalTime: cd + T0 + LcBase + 7.4f, sprint: true);
         ai.Move(cd + T0 + LcBase + 8.3f, TanksIntoVacuumStack, arrivalTime: cd + T0 + LcBase + 11.8f);
         ai.Move(cd + T0 + LcBase + 8.4f, UmbraBaitBack, arrivalTime: cd + T0 + LcBase + 12.6f, sprint: true);
-        world.Events.Add(cd + T0 + LcBase + 14.94f, MainTankLimitBreakIfBothTanksAreBots);
+        world.Events.Add(cd + T0 + LcBase + 14.94f, UseTankLimitBreakIfSelectedTankIsBot);
         world.Events.Add(cd + T0 + LcBase + 15.30f, FaceForVacuumWave);
         ai.Move(cd + T0 + LcBase + 17.5f, StackForCyclones, arrivalTime: cd + T0 + LcBase + 19.6f);
         ai.Move(cd + T0 + LcBase + 20.15f, LimitCutChargeSpots, jitter: 0.08f, sprint: true);
@@ -241,11 +241,12 @@ public sealed class UmadP3FullAi : IScenarioAi<UmadP3FullState>
     private IAiMove UmbraBaitBack()
         => AiMove.Single(state.BaitRole, VacuumStackSpot((int)state.BaitRole));
 
-    private void MainTankLimitBreakIfBothTanksAreBots()
+    private void UseTankLimitBreakIfSelectedTankIsBot()
     {
-        if (world.Party.Get(PartyRole.MainTank) is not { } mainTank) return;
-        if (!world.Party.IsBotDriven(mainTank)) return;
-        world.Party.UseLimitBreak(PartyRole.MainTank);
+        var lbRole = state.TankLbRole;
+        if (world.Party.Get(lbRole) is not { } tank) return;
+        if (!world.Party.IsBotDriven(tank)) return;
+        world.Party.UseLimitBreak(lbRole);
     }
 
     private void FaceForVacuumWave()
@@ -255,7 +256,7 @@ public sealed class UmadP3FullAi : IScenarioAi<UmadP3FullState>
         {
             var member = world.Party.Get(slot);
             if (member is null || !member.IsAlive() || member is not ISimPartyMember pm) continue;
-            if (member is SimPlayer && !DebugBotControl.Enabled) continue;
+            if (!world.Party.IsBotDriven(member)) continue;
             var away = member.Position - exdeath.Position;
             member.Face(state.Winds[pm.Role] == Wind.Headwind ? member.Position + away : exdeath.Position);
         }

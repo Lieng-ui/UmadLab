@@ -1,3 +1,4 @@
+using System;
 using Dalamud.Bindings.ImGui;
 
 namespace AnoMech.Scenarios.Umad.P3Full;
@@ -10,6 +11,7 @@ public sealed class UmadP3FullSettingsWindow
     private static readonly string[] MtBossLabels = ["MT小艾(ST卡奥斯)", "MT卡奥斯(ST小艾)"];
     private static readonly string[] ThunderSoloLabels = ["MT 单吃两下", "ST 单吃两下"];
     private static readonly string[] ThunderSwapLabels = ["MT -> ST 换T", "ST -> MT 换T"];
+    private static readonly string[] TankLbLabels = ["MT 开 TLB", "ST 开 TLB"];
 
     public void Draw()
     {
@@ -20,7 +22,7 @@ public sealed class UmadP3FullSettingsWindow
             SettingsGrid.Row("开怪倒数 (s)");
             SettingsGrid.ItemWidth(220);
             if (ImGui.SliderFloat("##p3full_cd", ref cd, 0f, 15f, "%.0f s"))
-                Overrides.CountdownSeconds = cd;
+                Overrides.CountdownSeconds = MathF.Round(cd);
 
             var prioIdx = (int)Overrides.TetherPriority;
             SettingsGrid.Row("二运接线优先级");
@@ -32,13 +34,13 @@ public sealed class UmadP3FullSettingsWindow
             SettingsGrid.Row("顶起后卡奥斯击杀 (s)");
             SettingsGrid.ItemWidth(220);
             if (ImGui.SliderFloat("##p3full_chaos_delay", ref chaosDelay, 5.0f, 25.0f, "+%.1f s"))
-                Overrides.ChaosKillDelayAfterBigBangSec = chaosDelay;
+                Overrides.ChaosKillDelayAfterBigBangSec = MathF.Round(chaosDelay * 10f) / 10f;
 
             var exDelay = Overrides.ExdeathKillDelayAfterChaosSec;
             SettingsGrid.Row("卡奥斯死后小艾击杀 (s)");
             SettingsGrid.ItemWidth(220);
             if (ImGui.SliderFloat("##p3full_ex_delay", ref exDelay, 2.0f, 9.5f, "+%.1f s"))
-                Overrides.ExdeathKillDelayAfterChaosSec = exDelay;
+                Overrides.ExdeathKillDelayAfterChaosSec = MathF.Round(exDelay * 10f) / 10f;
 
             ImGui.TableNextRow();
             ImGui.TableSetColumnIndex(0);
@@ -47,6 +49,12 @@ public sealed class UmadP3FullSettingsWindow
             SettingsGrid.Row("仇恨与暴雷死刑");
             if (ImGui.SmallButton("恢复默认##p3full_reset_tank"))
                 Overrides.ResetTankAndThunderDefaults();
+
+            var lbUser = (int)Overrides.TankLbUser;
+            SettingsGrid.Row("一运坦克 LB");
+            SettingsGrid.ItemWidth(220);
+            if (ImGui.Combo("##p3full_tlb_user", ref lbUser, TankLbLabels, TankLbLabels.Length))
+                Overrides.TankLbUser = (P3TankLbUser)lbUser;
 
             var d1Mt = (int)Overrides.Decisive1MtBoss;
             SettingsGrid.Row("1决战仇恨");

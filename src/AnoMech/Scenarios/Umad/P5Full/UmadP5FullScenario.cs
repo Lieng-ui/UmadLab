@@ -35,7 +35,7 @@ public sealed class UmadP5FullScenario : IScenario
     public float BgmSecondsAtStart => preTargetable > 0f ? 0f : PreTargetableDurationSec - P5BgmIntroCueSec;
     public float BgmStartDelaySeconds => cd + (preTargetable > 0f ? P5BgmIntroCueSec : 0f);
     public bool SupportsSolo => true;
-    public bool SupportsMultiplayer => false;
+    public bool SupportsMultiplayer => true;
 
     private readonly UmadP5FullSettingsWindow settingsWindow = new();
     public void DrawSettings() => settingsWindow.Draw();
@@ -136,6 +136,12 @@ public sealed class UmadP5FullScenario : IScenario
     public void RunInstanceEvents(SimWorld instanceWorld)
     {
         Natives.TimelinePreload.Preload(WaveTimelines, "UmadP5Full");
+        if (Plugin.Game.Mode == SessionMode.Peer)
+        {
+            cd = Math.Clamp(settingsWindow.Overrides.CountdownSeconds, 0f, 15f);
+            preTargetable = settingsWindow.Overrides.PlayOpeningTransitionWhenSolo ? PreTargetableDurationSec : 0f;
+        }
+        ScheduleCountdown(instanceWorld, cd);
     }
 
     public void OnActionResolved(ActionResolved resolved)
@@ -175,7 +181,6 @@ public sealed class UmadP5FullScenario : IScenario
         if (selectedAi is { } idx && idx < AiStrats.Count)
             ((IScenarioAi<UmadP5FullState>)AiStrats[idx]).Run(state, world);
 
-        ScheduleCountdown();
         ScheduleTransitionAndKefka();
         ScheduleChainUltimaAndRoleStacks(3.12f, roleStackWaves: 3);
         ScheduleFlood();
@@ -197,16 +202,16 @@ public sealed class UmadP5FullScenario : IScenario
         ScheduleForsakenNull();
     }
 
-    private void ScheduleCountdown()
+    private static void ScheduleCountdown(SimWorld targetWorld, float countdownSeconds)
     {
-        if (cd <= 0f) return;
-        var secs = (int)MathF.Ceiling(cd);
+        if (countdownSeconds <= 0f) return;
+        var secs = (int)MathF.Ceiling(countdownSeconds);
         for (var s = secs; s >= 1; s--)
         {
             var remaining = s;
-            world.Events.Add(MathF.Max(0f, cd - s), () => Plugin.ChatGui?.Print($"开怪倒数 {remaining} 秒..."));
+            targetWorld.Events.Add(MathF.Max(0f, countdownSeconds - s), () => Plugin.ChatGui?.Print($"[绝妖星 P5] 开怪倒数：{remaining}s"));
         }
-        world.Events.Add(cd, () => Plugin.ChatGui?.Print("战斗开始！"));
+        targetWorld.Events.Add(countdownSeconds, () => Plugin.ChatGui?.Print("[绝妖星 P5] 战斗开始！"));
     }
 
     private void ScheduleTransitionAndKefka()

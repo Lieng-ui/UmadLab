@@ -7,6 +7,8 @@ using AnoMech.Core.Game;
 using AnoMech.Core.Game.Party;
 using AnoMech.Core.Native.Interfaces;
 using AnoMech.Core.SimObjects;
+using AnoMech.Core.UserActions;
+using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Object;
 
 namespace AnoMech.Multiplayer;
@@ -24,6 +26,8 @@ internal sealed class PacketReplay(PeerNatives natives, SimWorld world, PartyRol
     private const uint NoTarget = 0xE0000000;
     private const uint SetTetherCategory = 0x23;
     private const uint ClearTetherCategory = 0x2F;
+    private const uint SetTargetCategory = 0x32;
+    private const uint TargetableCategory = 0x36;
     private const uint MarkingCategory = 0x1F6;
     private const int StatusSlots = 60;
     // As many as a spawn packet carries.
@@ -418,9 +422,24 @@ internal sealed class PacketReplay(PeerNatives natives, SimWorld world, PartyRol
         if (p.ArgIndex is >= 0 and < 8) args[p.ArgIndex] = EntityOf(p.ArgActor);
         if (p.Category == SetTetherCategory && !SimAssets.Allow(SimAssetKind.Tether, args[1], "tether")) return;
         if (Character(p.Actor) is { } chara)
-            chara.ActorControl(p.Category, args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7]);
+        {
+            if (PlayerJob.Current == JobId.Samurai && p.Category is 0x14 or 0x15 or 0x0F)
+            {
+                var adjBefore = ReadAdj7867();
+                chara.ActorControl(p.Category, args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7]);
+                var adjAfter = ReadAdj7867();
+                if (adjBefore != adjAfter || IsOurSeat(p.Actor) || (p.Category is 0x14 or 0x15 && IsSamStatus((ushort)args[0])))
+                    DiagnosticLog.Info($"[sam-diag peer-ctrl] actor=0x{p.Actor:X} ours={IsOurSeat(p.Actor)} entity=0x{chara.EntityId:X} cat=0x{p.Category:X} arg0={args[0]} arg1={args[1]} arg2=0x{args[2]:X} adj7867={adjBefore}->{adjAfter}");
+            }
+            else
+            {
+                chara.ActorControl(p.Category, args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7]);
+            }
+        }
         else if (spawned.GetValueOrDefault(p.Actor)?.Object is { } obj)
             obj.ActorControl(p.Category, args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7]);
+        if (p.Category == TargetableCategory && spawned.GetValueOrDefault(p.Actor)?.Enemy is { } mirrorEnemy)
+            mirrorEnemy.SetTargetable(args[0] != 0);
         MirrorTether(p);
     }
 
@@ -436,6 +455,7 @@ internal sealed class PacketReplay(PeerNatives natives, SimWorld world, PartyRol
     private void ControlTarget(ControlTargetPacket p)
     {
         if (p.Args.Length != 4 || !PacketRules.TargetControls.ContainsKey(p.Category)) return;
+        if (p.Category == SetTargetCategory && !(Plugin.Config?.SyncTeammateLookAt ?? true) && PacketActor.IsSeat(p.Actor, out _)) return;
         if (p.Category == MarkingCategory && p.Args[0] >= SignCount) return;
         var args = p.Args.ToArray();
         if (p.ArgIndex is >= 0 and < 4) args[p.ArgIndex] = EntityOf(p.ArgActor);
@@ -473,8 +493,28 @@ internal sealed class PacketReplay(PeerNatives natives, SimWorld world, PartyRol
         ForgetStatusSources(p.Actor, listed);
         var health = Scale(p.Health, p.MaxHealth, chara.MaxHealth);
         if (IsOurSeat(p.Actor)) natives.LocalPlayer.ApplyHostStatuses(slots, health, p.Mana, p.Shield);
+        else if (PlayerJob.Current == JobId.Samurai)
+        {
+            var adjBefore = ReadAdj7867();
+            chara.ReceiveStatusList(slots, health, p.Mana, p.Shield);
+            var adjAfter = ReadAdj7867();
+            var samIds = new List<ushort>();
+            for (var i = 0; i < slots.Length; i++)
+                if (IsSamStatus(slots[i].StatusId)) samIds.Add(slots[i].StatusId);
+            if (adjBefore != adjAfter || samIds.Count > 0)
+                DiagnosticLog.Info($"[sam-diag peer-other-statuses] actor=0x{p.Actor:X} entity=0x{chara.EntityId:X} adj7867={adjBefore}->{adjAfter} samIds=[{string.Join(',', samIds)}]");
+        }
         else chara.ReceiveStatusList(slots, health, p.Mana, p.Shield);
     }
+
+    private static unsafe uint ReadAdj7867()
+    {
+        var am = ActionManager.Instance();
+        return am != null ? am->GetAdjustedActionId(7867) : 0;
+    }
+
+    private static bool IsSamStatus(ushort id)
+        => id is 1233 or 3856 or 2959 or 3855 or 4216 or 4218 or 3852 or 4217;
 
     // ── The arena ────────────────────────────────────────────────────────────
 

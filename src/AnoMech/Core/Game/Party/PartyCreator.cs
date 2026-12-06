@@ -59,7 +59,7 @@ internal static class PartyCreator
         if (Natives.BattleCharas.SpawnDoppel(preset, Level(world), world.Coordinates.ToGlobal(placement), out var entityId) is not { } chara) return null;
 
         Plugin.Log.Info($"PartyCreator: spawned network puppet {preset.Name} ({role}, job {preset.ClassJob}) at index {chara.Slot}");
-        var puppet = new SimNetworkPuppet(chara, world.Coordinates, role, preset.ClassJob, preset.Name);
+        var puppet = new SimNetworkPuppet(chara, world.Coordinates, role, preset.ClassJob, preset.Name, preset.Appearance);
         puppet.BeginPacketSpawn(entityId, placement);
         return puppet;
     }

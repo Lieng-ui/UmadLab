@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -132,9 +133,12 @@ internal static class DiagnosticLog
 
     private const long SegmentMaxBytes = 10L * 1024 * 1024;
     private const long TotalArchiveCapBytes = 20L * 1024 * 1024;
-    private const string ActiveFileName = "AnoMech-active.log";
+    private const string ActiveFilePrefix = "AnoMech-active";
+    private const string ActivePendingPrefix = "AnoMech-active-pending-";
     private const string ArchivePrefix = "AnoMech-Debug-";
     private const string ArchiveSuffix = ".log.gz";
+
+    private static string ProcessActiveFileName => $"{ActiveFilePrefix}-p{Environment.ProcessId}.log";
 
     private readonly record struct LogCommand(string? Line, bool Rotate);
 
@@ -260,16 +264,16 @@ internal static class DiagnosticLog
     // handle on the canonical file until the game exits, which must cost a filename, not the log.
     private static (string FilePath, FileStream Stream, StreamWriter Writer, long Bytes) OpenFreshActiveFile()
     {
-        var canonical = Path.Combine(logDir!, ActiveFileName);
+        var canonical = Path.Combine(logDir!, ProcessActiveFileName);
         foreach (var candidate in ActiveFileCandidates(canonical))
         {
             FileStream stream;
             try
             {
                 // CreateNew: anything still at this name couldn't be rotated and must not be
-                // truncated. FileShare.Delete so the next load can rename it away if this one
-                // dies without closing it.
-                stream = new FileStream(candidate, FileMode.CreateNew, FileAccess.Write, FileShare.Read | FileShare.Delete);
+                // truncated. FileShare.Read only: another running client must not move or delete
+                // this process's active log file.
+                stream = new FileStream(candidate, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
             }
             catch (IOException) when (File.Exists(candidate))
             {
@@ -277,7 +281,7 @@ internal static class DiagnosticLog
             }
 
             if (candidate != canonical)
-                Plugin.Log.Warning($"[DiagnosticLog] {ActiveFileName} is still held open by an earlier load -- this session logs to {Path.GetFileName(candidate)} instead.");
+                Plugin.Log.Warning($"[DiagnosticLog] {ProcessActiveFileName} is still held open by an earlier load -- this session logs to {Path.GetFileName(candidate)} instead.");
 
             // Flushing every line would make each log call synchronous.
             var writer = new StreamWriter(stream, Encoding.UTF8) { AutoFlush = false };
@@ -294,19 +298,22 @@ internal static class DiagnosticLog
     private static IEnumerable<string> ActiveFileCandidates(string canonical)
     {
         yield return canonical;
-        var stem = Path.GetFileNameWithoutExtension(ActiveFileName);
+        var stem = Path.GetFileNameWithoutExtension(canonical);
         var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
         yield return Path.Combine(logDir!, $"{stem}-{stamp}.log");
         for (var i = 2; i <= 10; i++)
             yield return Path.Combine(logDir!, $"{stem}-{stamp}-{i}.log");
     }
 
-    // Every "AnoMech-active*.log", each on its own so one still held open doesn't stop the rest.
+    // Every "AnoMech-active*.log", skipping files still owned by another live client process.
     private static async Task RotateLeftoverActiveFilesAsync()
     {
-        var stem = Path.GetFileNameWithoutExtension(ActiveFileName);
-        foreach (var file in new DirectoryInfo(logDir!).GetFiles($"{stem}*.log"))
+        foreach (var file in new DirectoryInfo(logDir!).GetFiles($"{ActiveFilePrefix}*.log"))
         {
+            if (file.Name.StartsWith(ActivePendingPrefix, StringComparison.OrdinalIgnoreCase)
+                || IsOwnedByOtherLiveProcess(file.Name))
+                continue;
+
             try
             {
                 await RotateActiveFileAsync(file.FullName);
@@ -315,6 +322,25 @@ internal static class DiagnosticLog
             {
                 Plugin.Log.Warning($"[DiagnosticLog] Skipping leftover {file.Name}: {e.Message}");
             }
+        }
+    }
+
+    private static bool IsOwnedByOtherLiveProcess(string fileName)
+    {
+        const string pidPrefix = $"{ActiveFilePrefix}-p";
+        if (!fileName.StartsWith(pidPrefix, StringComparison.OrdinalIgnoreCase)) return false;
+        var rest = fileName.AsSpan(pidPrefix.Length);
+        var end = 0;
+        while (end < rest.Length && char.IsAsciiDigit(rest[end])) end++;
+        if (end == 0 || !int.TryParse(rest[..end], out var pid) || pid == Environment.ProcessId) return false;
+        try
+        {
+            using var proc = Process.GetProcessById(pid);
+            return !proc.HasExited;
+        }
+        catch
+        {
+            return false;
         }
     }
 
@@ -328,7 +354,7 @@ internal static class DiagnosticLog
             return;
         }
 
-        var quarantinePath = Path.Combine(logDir!, $"AnoMech-active-pending-{Guid.NewGuid():N}.log");
+        var quarantinePath = Path.Combine(logDir!, $"{ActivePendingPrefix}{Guid.NewGuid():N}.log");
         try
         {
             File.Move(activePath, quarantinePath);
@@ -348,13 +374,12 @@ internal static class DiagnosticLog
         {
             var checksum = ReadHeaderChecksum(sourcePath);
             var shortChecksum = checksum.Length >= 6 ? checksum[..6] : checksum;
-            var archivePath = NextArchivePath(shortChecksum);
 
             // ReadWrite|Delete share: a dead load's writer may still hold this file.
             var openedSource = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             await using (openedSource)
             {
-                var openedDest = new FileStream(archivePath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                var openedDest = OpenNextArchiveStream(shortChecksum);
                 await using (openedDest)
                 {
                     var gzip = new GZipStream(openedDest, CompressionLevel.Optimal);
@@ -376,7 +401,7 @@ internal static class DiagnosticLog
     {
         try
         {
-            using var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+            using var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
             const string prefix = "# AnoMech build=";
             if (reader.ReadLine() is { } first && first.StartsWith(prefix))
             {
@@ -392,15 +417,20 @@ internal static class DiagnosticLog
         return "unknown";
     }
 
-    private static string NextArchivePath(string shortChecksum)
+    private static FileStream OpenNextArchiveStream(string shortChecksum)
     {
         var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
-        var basePath = Path.Combine(logDir!, $"{ArchivePrefix}{stamp}-{shortChecksum}{ArchiveSuffix}");
-        if (!File.Exists(basePath)) return basePath;
-        for (var i = 1; ; i++)
+        for (var i = 0; ; i++)
         {
-            var candidate = Path.Combine(logDir!, $"{ArchivePrefix}{stamp}-{shortChecksum}-{i}{ArchiveSuffix}");
-            if (!File.Exists(candidate)) return candidate;
+            var suffix = i == 0 ? "" : $"-{i}";
+            var candidate = Path.Combine(logDir!, $"{ArchivePrefix}{stamp}-{shortChecksum}{suffix}{ArchiveSuffix}");
+            try
+            {
+                return new FileStream(candidate, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            }
+            catch (IOException) when (File.Exists(candidate))
+            {
+            }
         }
     }
 

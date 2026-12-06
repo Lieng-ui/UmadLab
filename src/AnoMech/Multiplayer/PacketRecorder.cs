@@ -363,6 +363,9 @@ internal sealed class PacketRecorder
         public bool HasDrawObject => inner.HasDrawObject;
         public bool IsDrawObjectVisible => inner.IsDrawObjectVisible;
         public byte ModelState => inner.ModelState;
+        public bool IsWeaponDrawn => inner.IsWeaponDrawn;
+        public PlayerAppearance? CaptureAppearance() => inner.CaptureAppearance();
+        public void ApplyAppearanceFlags(bool isWeaponHidden, bool isVisorToggled, bool vieraEarsHidden) => inner.ApplyAppearanceFlags(isWeaponHidden, isVisorToggled, vieraEarsHidden);
         public bool IsCasting => inner.IsCasting;
         public uint CastActionId => inner.CastActionId;
         public float CurrentCastTime => inner.CurrentCastTime;
@@ -424,7 +427,8 @@ internal sealed class PacketRecorder
         public void ActorControlTarget(uint category, GameObjectId target, uint arg1 = 0, uint arg2 = 0, uint arg3 = 0, uint arg4 = 0)
         {
             recorder.RecordControlTarget(this, category, target, [arg1, arg2, arg3, arg4]);
-            inner.ActorControlTarget(category, target, arg1, arg2, arg3, arg4);
+            if (!recorder.AlreadyShown(this) && !(category == 0x32 && !(Plugin.Config?.SyncTeammateLookAt ?? true)))
+                inner.ActorControlTarget(category, target, arg1, arg2, arg3, arg4);
         }
 
         public void ForcedFollow(uint? targetEntityId) => inner.ForcedFollow(targetEntityId);

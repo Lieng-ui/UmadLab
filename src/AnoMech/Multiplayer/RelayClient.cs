@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Net.WebSockets;
 using System.Text;
@@ -113,6 +114,14 @@ public sealed class RelayClient(string peerSecret) : IRelayConnection
         }
 
         var (host, explicitPort) = SplitHostPort(trimmed);
+        if (IPAddress.TryParse(host, out _))
+        {
+            return
+            [
+                BuildUri($"ws://{host}:{explicitPort ?? 7890}", path),
+                BuildUri($"wss://{host}:{explicitPort ?? 443}", path),
+            ];
+        }
         return
         [
             BuildUri($"wss://{host}:{explicitPort ?? 443}", path),
@@ -144,6 +153,14 @@ public sealed class RelayClient(string peerSecret) : IRelayConnection
             return [BuildUri($"{mapped}://{trimmed[(idx + 3)..]}", "info")];
         }
         var (host, explicitPort) = SplitHostPort(trimmed);
+        if (IPAddress.TryParse(host, out _))
+        {
+            return
+            [
+                BuildUri($"http://{host}:{explicitPort ?? 7890}", "info"),
+                BuildUri($"https://{host}:{explicitPort ?? 443}", "info"),
+            ];
+        }
         return
         [
             BuildUri($"https://{host}:{explicitPort ?? 443}", "info"),

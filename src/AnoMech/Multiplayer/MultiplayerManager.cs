@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Net.Sockets;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -49,7 +50,6 @@ public sealed partial class MultiplayerManager : IDisposable
     private RunScenarioParams? hostRunParams;
     private int? hostSeed;
     private HashSet<Guid>? pendingEntered;
-    private float enterTimer;
     private float? hostStageSetFor;
 
     // Peer: set once this run's zone entry and seating have completed. A Reset leaves the zone
@@ -84,13 +84,6 @@ public sealed partial class MultiplayerManager : IDisposable
     // ---- Connection-quality tracking (runs in the lobby too) ---------------
     private const float PingIntervalSeconds = 2f;
     private const long PeerStaleTimeoutMs = 8000;
-    // Catches a mistyped/nonexistent code; the relay has no "session not found" at the
-    // transport level. Counted from our first Hello: connecting can take longer, e.g. a bare
-    // address dials wss:// before falling back to ws://.
-    private const long NoHostFoundTimeoutMs = 4000;
-    // A join still not answered by its host this long after Join gives up, whichever part is
-    // slow: connecting, reconnecting, or the host answering.
-    private const long JoinDeadlineMs = 15000;
     private float pingTimer;
     private readonly Dictionary<Guid, long> peerLastSeenMs = new();
     // When each peer last registered. A leave that arrives right after one crossed the peer's
@@ -112,22 +105,22 @@ public sealed partial class MultiplayerManager : IDisposable
     private bool everHeardFromHost;
     // When the current connection's Hello left; 0 until it has. Written off the framework thread.
     private long helloSentMs;
-    private long joinStartedMs;
-    // Whether this join ever got a Hello out to the relay. Written off the framework thread.
-    private volatile bool joinReachedRelay;
 
     // ---- Pre-start readiness check (see StartScenario/FinishStartCheck) -----
-    private const float StartCheckTimeoutSeconds = 5f;
     private HashSet<Guid>? pendingStartResponses;
     private readonly Dictionary<Guid, string> startCheckFailures = new();
-    private float startCheckTimer;
     public bool IsStartCheckPending => pendingStartResponses != null;
     public string? StartCheckFailureReason { get; private set; }
     private readonly SettleWait startWait = new();
     public string? StartWaitingOn => startWait.WaitingOn;
-    // A settling peer answers once settled, inside the host's StartCheckTimeoutSeconds.
     private const float StartCheckReplyMaxWaitSeconds = 4f;
     private float? startCheckReplyWaited;
+
+    public bool IsRadminRequiredAndOffline =>
+        (Embedded.IsRunning
+         || string.Equals(SessionCode, EmbeddedRelay.DirectSessionCode, StringComparison.Ordinal)
+         || EmbeddedRelay.IsRadminHostUrl(RelayUrl))
+        && EmbeddedRelay.GetCachedRadminStatus().Kind != RadminStatusKind.Ready;
 
     // ---- Debug: bot-controlled host or peer ---------------------------------
     // Testing aid: the user's own role is driven by the bot AI, so one developer can fill a
@@ -186,9 +179,6 @@ public sealed partial class MultiplayerManager : IDisposable
     private bool reconnectAttemptInFlight;
     private long reconnectDueMs;
     public bool IsReconnecting => reconnecting;
-    // Host-only; lets Tick() end a run whose peers have all given up (IsHostStale) while the
-    // host would otherwise keep retrying.
-    private long? disconnectedSinceMs;
     public int ReconnectAttempt { get; private set; }
 
     public MultiplayerSession Session { get; private set; } = new();
@@ -206,6 +196,8 @@ public sealed partial class MultiplayerManager : IDisposable
     public bool IsHostConnecting => IsHost && relay != null && SessionCode == null;
     public bool InSession => SessionCode != null || IsHostConnecting;
     public EmbeddedRelay Embedded { get; } = new();
+    public LanRoomDiscovery LanDiscovery { get; } = new();
+    public Func<string>? CurrentScenarioLabelProvider { get; set; }
     public string? RelayUrl { get; private set; }
     // Captured at Host/Join time so a mid-session config edit doesn't change what the
     // reconnect loop sends.
@@ -243,20 +235,9 @@ public sealed partial class MultiplayerManager : IDisposable
     public PeerStatusEntry? GetPeerStatus(Guid peerId) => peerStatuses.GetValueOrDefault(peerId);
 
     public float SecondsSinceHostMessage => (NowMs - lastHostMessageMs) / 1000f;
+    public bool IsHostStale => !IsHost && everHeardFromHost && (NowMs - lastHostMessageMs) > PeerStaleTimeoutMs;
     // SessionCode is set synchronously on Join; this is what confirms a host is actually there.
     public bool EverHeardFromHost => everHeardFromHost;
-    public bool IsHostStale => !IsHost && everHeardFromHost && SecondsSinceHostMessage * 1000f > PeerStaleTimeoutMs;
-    public bool IsSessionNotFound
-    {
-        get
-        {
-            var helloSent = Interlocked.Read(ref helloSentMs);
-            return !IsHost && !everHeardFromHost && helloSent != 0 && NowMs - helloSent > NoHostFoundTimeoutMs;
-        }
-    }
-    public bool IsJoinTimedOut => !IsHost && SessionCode != null && !everHeardFromHost && NowMs - joinStartedMs > JoinDeadlineMs;
-    public float JoinElapsedSeconds => (NowMs - joinStartedMs) / 1000f;
-    public static float JoinDeadlineSeconds => JoinDeadlineMs / 1000f;
     public bool IsWaitingForHost => IsConnected && Interlocked.Read(ref helloSentMs) != 0;
 
     // ---- Session lifecycle ----------------------------------------------
@@ -276,6 +257,9 @@ public sealed partial class MultiplayerManager : IDisposable
         LeaveSession();
         if (Embedded.Start(port) is { } error) return error;
         HostSessionCore(Embedded.LocalUrl);
+        LanDiscovery.StartBroadcasting(
+            Embedded.Port,
+            () => (DisplayName, Session.Names.Count, CurrentScenarioLabelProvider?.Invoke() ?? ""));
         return null;
     }
 
@@ -289,8 +273,10 @@ public sealed partial class MultiplayerManager : IDisposable
         relayAccessToken = Plugin.Config.TokenForRelay(relayUrl);
         Session = new MultiplayerSession { HostId = MyPeerId };
         OpenStream(host: true);
+        CaptureInitialOwnAppearance();
         Session.Names[MyPeerId] = DisplayName;
         Session.Jobs[MyPeerId] = LocalClassJob;
+        if (ownAppearanceData != null) Session.Appearances[MyPeerId] = ownAppearanceData;
         Session.Builds[MyPeerId] = new PeerBuildInfo(PluginBuildInfo.Version, PluginBuildInfo.Checksum);
         // Toggled while an earlier server was tried (hostFallbacks).
         SetDebugBot(MyPeerId, debugBotControlled);
@@ -335,12 +321,11 @@ public sealed partial class MultiplayerManager : IDisposable
         SessionCode = normalized;
         Session = new MultiplayerSession();
         OpenStream(host: false);
+        CaptureInitialOwnAppearance();
         // Seeded to now, or the host reads as silent since 1970 until its first broadcast.
         lastHostMessageMs = NowMs;
         everHeardFromHost = false;
         Interlocked.Exchange(ref helloSentMs, 0);
-        joinStartedMs = NowMs;
-        joinReachedRelay = false;
 
         DiagnosticLog.Info($"[Multiplayer] Joining session {SessionCode} at {relayUrl} as {MyPeerId} ({DisplayName}), build {PluginBuildInfo.ShortChecksum}.");
         relay = RelayFactory(peerSecret);
@@ -367,18 +352,6 @@ public sealed partial class MultiplayerManager : IDisposable
         await client.SendAsync(NewHello(LocalClassJob));
         if (client != relay || !client.IsConnected) return;
         Interlocked.Exchange(ref helloSentMs, NowMs);
-        joinReachedRelay = true;
-    }
-
-    private string JoinTimedOutReason()
-    {
-        var seconds = JoinDeadlineMs / 1000;
-        if (joinReachedRelay)
-            return $"Reached the server, but the host of session {SessionCode} didn't answer within {seconds} seconds. "
-                   + "Check the code, or ask the host whether their session is still up.";
-        var detail = ConnectionError is { } error ? $" ({error})" : "";
-        return $"Couldn't reach the server at {RelayUrl} within {seconds} seconds{detail}. "
-               + "Check the address, and that the server is running and reachable.";
     }
 
     // Disconnected captures the instance so an event from a replaced client can be told apart.
@@ -393,35 +366,64 @@ public sealed partial class MultiplayerManager : IDisposable
 
     private void LeaveSessionInternal(bool notifyOthers)
     {
+        var wasHost = IsHost;
         if (SessionCode != null)
-            DiagnosticLog.Info($"[Multiplayer] Leaving session {SessionCode} (was {(IsHost ? "host" : "peer")}, notifyOthers={notifyOthers}).");
+            DiagnosticLog.Info($"[Multiplayer] Leaving session {SessionCode} (was {(wasHost ? "host" : "peer")}, notifyOthers={notifyOthers}).");
         reconnectCts?.Cancel();
         reconnectCts?.Dispose();
         reconnectCts = null;
         reconnecting = false;
         reconnectAttemptInFlight = false;
         ReconnectAttempt = 0;
-        disconnectedSinceMs = null;
         hostFallbacks.Clear();
         joinRedirected = false;
-        if (IsHost) Plugin.Game.PartyMemberKilled -= OnPartyMemberKilledHost;
+        if (wasHost)
+        {
+            Plugin.Game.PartyMemberKilled -= OnPartyMemberKilledHost;
+            if (notifyOthers && (Plugin.Game.World.Map.IsInInstance || ZoneControl.Current?.IsActive == true))
+                Plugin.Game.Leave();
+        }
 
-        // Dispose only after the SessionEnded send completes, or it usually aborts before
-        // reaching the wire. notifyOthers is false when reacting to someone else's
-        // SessionEnded, to avoid a cascade.
-        if (notifyOthers && relay is { IsConnected: true } activeRelay)
+        // Let the SessionEnded frame flush before tearing down the client and embedded server so
+        // every connected teammate receives the disband notice immediately.
+        if (wasHost && notifyOthers && relay is { IsConnected: true } hostRelay)
         {
             MpMessage ended = new SessionEndedMessage(MyPeerId);
             if (stream != null) ended = stream.Number(ended);
-            _ = activeRelay.SendAsync(ended).ContinueWith(_ => activeRelay.Dispose());
+            LanDiscovery.StopBroadcasting();
+            var embeddedServer = Embedded.DetachServer();
+            _ = Task.Run(async () =>
+            {
+                try { await hostRelay.SendAsync(ended).ConfigureAwait(false); }
+                catch { /* best-effort */ }
+                if (embeddedServer != null)
+                {
+                    try { await Task.Delay(250).ConfigureAwait(false); }
+                    catch { /* best-effort */ }
+                }
+                hostRelay.Dispose();
+                Embedded.StopDetachedServer(embeddedServer);
+            });
+        }
+        else if (!wasHost && notifyOthers && relay is { IsConnected: true } peerRelay)
+        {
+            MpMessage ended = new SessionEndedMessage(MyPeerId);
+            if (stream != null) ended = stream.Number(ended);
+            _ = peerRelay.SendAsync(ended).ContinueWith(_ => peerRelay.Dispose());
+            LanDiscovery.StopBroadcasting();
+            Embedded.Stop();
         }
         else
+        {
             relay?.Dispose();
+            LanDiscovery.StopBroadcasting();
+            Embedded.Stop();
+        }
         relay = null;
         stream = null;
-        Embedded.Stop();
 
         running = false;
+        IsHost = false;
         peerEntryQueued = false;
         endAfterPeerEntry = null;
         SessionCode = null;
@@ -431,13 +433,13 @@ public sealed partial class MultiplayerManager : IDisposable
         RunEndReason = null;
         warnedBadScenarioIndex = null;
         peerConnectionIds.Clear();
-        bannedPeers.Clear();
-        pendingRelayUnbans.Clear();
         Session = new MultiplayerSession();
         replay?.Clear();
         replay = null;
         peerNatives?.Uninstall();
         peerNatives = null;
+        if (!wasHost && notifyOthers && (Plugin.Game.World.Map.IsInInstance || ZoneControl.Current?.IsActive == true))
+            Plugin.Game.Leave();
         recorder?.Uninstall();
         recorder = null;
         hostRunParams = null;
@@ -462,15 +464,22 @@ public sealed partial class MultiplayerManager : IDisposable
         StartCheckFailureReason = null;
         startWait.Cancel();
         startCheckReplyWaited = null;
-        startCheckTimer = 0f;
         debugBotControlled = false;
         aiReplayStateSent = false;
         endSentReturnedToInn = false;
         RestoreOwnScenarioSettings();
         StopDebugBotReplay();
+        ResetReadyCheckLocalState();
+        ResetChainRunState();
+        ResetVisualSyncState();
+        ownAppearanceData = null;
     }
 
-    public void Dispose() => LeaveSession();
+    public void Dispose()
+    {
+        LeaveSession();
+        LanDiscovery.Dispose();
+    }
 
     // ---- Reconnection ---------------------------------------------------
 
@@ -495,6 +504,22 @@ public sealed partial class MultiplayerManager : IDisposable
         _ = AttemptReconnectAsync(url, code, cts.Token);
     }
 
+    private static bool IsConnectionRefused(Exception? ex)
+    {
+        for (var cur = ex; cur != null; cur = cur.InnerException)
+        {
+            if (cur is SocketException { SocketErrorCode: SocketError.ConnectionRefused })
+                return true;
+            if (cur is AggregateException agg)
+            {
+                foreach (var inner in agg.InnerExceptions)
+                    if (IsConnectionRefused(inner))
+                        return true;
+            }
+        }
+        return false;
+    }
+
     private async Task AttemptReconnectAsync(string relayUrl, string sessionCode, CancellationToken token)
     {
         var client = RelayFactory(peerSecret);
@@ -507,33 +532,23 @@ public sealed partial class MultiplayerManager : IDisposable
         var connected = client.IsConnected;
         DiagnosticLog.Info($"[Multiplayer] Reconnect attempt {ReconnectAttempt + 1}: {(connected ? "succeeded" : "failed")}.");
 
-        if (!connected && failure is RelaySessionRejectedException rejected)
+        if (!connected && (failure is RelaySessionRejectedException || (!IsHost && IsConnectionRefused(failure))))
         {
-            // The relay says the session doesn't exist (it most likely restarted); retrying
-            // the same code can never succeed.
             client.Dispose();
-            DiagnosticLog.Warn($"[Multiplayer] Giving up on session {sessionCode} -- relay says: {rejected.Message}.");
+            DiagnosticLog.Warn($"[Multiplayer] Giving up on session -- relay unreachable or rejected ({failure?.Message}).");
+            var rejected = failure as RelaySessionRejectedException;
             var wasHost = IsHost;
-            var wasJoining = !IsHost && !everHeardFromHost;
             _ = Plugin.Framework.Run(() =>
             {
                 if (token.IsCancellationRequested) return;
-                // Refused mid-run (a ban, a lost room), this client would otherwise stay in the
-                // fake instance; every other way a session ends leaves it too.
-                if (Plugin.Game.World.Map.IsInInstance) Plugin.Game.Leave();
+                if (!wasHost) LeavePeerStay();
+                else if (Plugin.Game.World.Map.IsInInstance || ZoneControl.Current?.IsActive == true) Plugin.Game.Leave();
                 LeaveSessionInternal(notifyOthers: false);
-                SessionEndReason = rejected.Message == "banned from room"
-                    ? "You were banned from the session by the host."
-                    : wasJoining
-                        ? rejected.Message switch
-                        {
-                            "session not found" => $"There's no session {sessionCode} on this server. Check the code, or ask the host for a new one.",
-                            "session full" => $"Session {sessionCode} is full.",
-                            _ => $"The server refused to join session {sessionCode} ({rejected.Message}).",
-                        }
-                        : wasHost
-                            ? $"The relay lost this session ({rejected.Message}) -- start a new one."
-                            : $"The relay lost this session ({rejected.Message}) -- ask the host to start a new one.";
+                SessionEndReason = rejected?.Message == "session full"
+                    ? "房间人数已满。"
+                    : !wasHost
+                        ? "房主已解散房间，已自动返回旅馆。"
+                        : "本地房间连接已关闭。";
                 LobbyChanged?.Invoke();
             });
             return;
@@ -556,25 +571,21 @@ public sealed partial class MultiplayerManager : IDisposable
         relay = client;
         reconnecting = false;
         ReconnectAttempt = 0;
-        disconnectedSinceMs = null;
         DiagnosticLog.Info($"[Multiplayer] Reconnected to session {SessionCode}.");
         lastHostMessageMs = NowMs;
         ConnectionError = null;
         // The poses sent meanwhile went with the link.
         lastSelfPose = null;
         lastRoles = null;
+        ResetVisualSyncState();
         // Re-registering with the host resumes a running scenario the same way a late join does.
         if (!IsHost) _ = SendHelloAsync(relay);
         else
         {
-            foreach (var peerId in pendingRelayUnbans) _ = relay.ModerateAsync("unban", peerId);
             // The drop lost the pings in flight; nobody fell behind on those.
             foreach (var peerId in answeredPingMs.Keys.ToList()) answeredPingMs[peerId] = PingClockMs();
-            // Ping at once: a peer that joined while we were away has heard nothing from us and soon
-            // takes the session for gone (IsSessionNotFound), and the stream picks up from the ping.
             pingTimer = PingIntervalSeconds;
         }
-        pendingRelayUnbans.Clear();
         LobbyChanged?.Invoke();
     }
 
@@ -629,6 +640,7 @@ public sealed partial class MultiplayerManager : IDisposable
             Session.ClaimedBy.Remove(r);
         Session.ClaimedBy[role] = peerId;
         DiagnosticLog.Info($"[Multiplayer] {Session.NameOf(peerId)} claimed {role}.");
+        OnSeatChangedDuringReadyCheck(peerId);
         BroadcastLobbyState();
     }
 
@@ -645,6 +657,7 @@ public sealed partial class MultiplayerManager : IDisposable
         foreach (var r in Session.ClaimedBy.Where(kv => kv.Value == peerId).Select(kv => kv.Key).ToList())
             Session.ClaimedBy.Remove(r);
         DiagnosticLog.Info($"[Multiplayer] {Session.NameOf(peerId)} released their role.");
+        OnSeatChangedDuringReadyCheck(peerId);
         BroadcastLobbyState();
     }
 
@@ -662,12 +675,14 @@ public sealed partial class MultiplayerManager : IDisposable
         if (Session.ClaimedBy.TryGetValue(role, out var holder) && holder != peerId)
         {
             Session.ClaimedBy.Remove(role);
+            OnSeatChangedDuringReadyCheck(holder);
             DiagnosticLog.Info($"[Multiplayer] Host unseated {Session.NameOf(holder)} from {role} to assign it to {Session.NameOf(peerId)}.");
         }
         foreach (var r in Session.ClaimedBy.Where(kv => kv.Value == peerId).Select(kv => kv.Key).ToList())
             Session.ClaimedBy.Remove(r);
         Session.ClaimedBy[role] = peerId;
         DiagnosticLog.Info($"[Multiplayer] Host assigned {role} to {Session.NameOf(peerId)}.");
+        OnSeatChangedDuringReadyCheck(peerId);
         BroadcastLobbyState();
     }
 
@@ -675,38 +690,6 @@ public sealed partial class MultiplayerManager : IDisposable
     {
         if (!IsHost || Session.Started) return;
         ApplyRelease(peerId);
-    }
-
-    // By stable per-install PeerId, with the name for the ban list. A banned client's messages
-    // are dropped and the kick repeated (see DispatchCore); a plain kick leaves the way back open.
-    private readonly Dictionary<Guid, string> bannedPeers = new();
-    // Unbans made while disconnected; the relay keeps its own ban list, so they're sent on reconnect.
-    private readonly HashSet<Guid> pendingRelayUnbans = new();
-    public IReadOnlyDictionary<Guid, string> BannedPeers => bannedPeers;
-
-    public void KickPeer(Guid peerId) => RemoveByHost(peerId, ban: false);
-    public void BanPeer(Guid peerId) => RemoveByHost(peerId, ban: true);
-
-    private void RemoveByHost(Guid peerId, bool ban)
-    {
-        if (!IsHost || peerId == MyPeerId || relay == null) return;
-        var who = Session.NameOf(peerId);
-        DiagnosticLog.Info($"[Multiplayer] Host {(ban ? "banned" : "kicked")} {who} ({peerId}).");
-        if (ban) bannedPeers[peerId] = who;
-        _ = Send(new KickMessage(peerId, ban));
-        // The relay closes their connection too, so a client that ignores the KickMessage is
-        // still out, and a banned one can't come back under this identity or address.
-        _ = relay.ModerateAsync(ban ? "ban" : "kick", peerId);
-        RemovePeer(peerId);
-    }
-
-    public void UnbanPeer(Guid peerId)
-    {
-        if (!IsHost || !bannedPeers.Remove(peerId, out var who)) return;
-        if (relay is { IsConnected: true }) _ = relay.ModerateAsync("unban", peerId);
-        else pendingRelayUnbans.Add(peerId);
-        DiagnosticLog.Info($"[Multiplayer] Host unbanned {who} ({peerId}).");
-        LobbyChanged?.Invoke();
     }
 
     // Both the display summary and the overrides themselves: a peer's own code reads them too
@@ -720,6 +703,7 @@ public sealed partial class MultiplayerManager : IDisposable
         if (lines.SequenceEqual(Session.ScenarioSettings) && json == Session.ScenarioSettingsJson) return;
         Session.ScenarioSettings = lines;
         Session.ScenarioSettingsJson = json;
+        if (IsReadyCheckActive) OnRosterOrConfigChangedDuringReadyCheck(clearAllReady: true);
         BroadcastLobbyState();
     }
 
@@ -758,8 +742,12 @@ public sealed partial class MultiplayerManager : IDisposable
     {
         if (!IsHost || Session.Started || scenario == null) return;
         var index = Plugin.Game.Catalog.Scenarios.ToList().IndexOf(scenario);
-        if (index < 0 || index == Session.ScenarioIndex) return;
+        if (index < 0 || (!Session.ChainMode && index == Session.ScenarioIndex)) return;
+        Session.ChainMode = false;
+        Session.ChainRestoreCheckpoint = false;
+        Session.ChainCurrentStage = -1;
         Session.ScenarioIndex = index;
+        if (IsReadyCheckActive) OnRosterOrConfigChangedDuringReadyCheck(clearAllReady: true);
         BroadcastLobbyState();
     }
 
@@ -767,12 +755,15 @@ public sealed partial class MultiplayerManager : IDisposable
     private void RemovePeer(Guid peerId)
     {
         var who = Session.NameOf(peerId);
+        var wasSeated = Session.ClaimedBy.ContainsValue(peerId);
         DiagnosticLog.Info($"[Multiplayer] Removing {who} ({peerId}) from the session (running={running}).");
         foreach (var r in Session.ClaimedBy.Where(kv => kv.Value == peerId).Select(kv => kv.Key).ToList())
             Session.ClaimedBy.Remove(r);
         Session.Names.Remove(peerId);
         stream?.Forget(peerId);
         Session.Builds.Remove(peerId);
+        Session.Jobs.Remove(peerId);
+        Session.Appearances.Remove(peerId);
         Session.DebugBots.Remove(peerId);
         peerConnectionIds.Remove(peerId);
         peerLastSeenMs.Remove(peerId);
@@ -783,15 +774,18 @@ public sealed partial class MultiplayerManager : IDisposable
         peerStatuses.Remove(peerId);
         warnedStalePeers.Remove(peerId);
         startCheckFailures.Remove(peerId);
+        pendingEntered?.Remove(peerId);
         if (pendingStartResponses?.Remove(peerId) == true && pendingStartResponses.Count == 0)
             FinishStartCheck();
-        // A missing party member usually dooms the mechanic; Tick() broadcasts the end once
-        // ActiveScenario clears.
-        if (running && Plugin.Game.World.Map.IsInInstance)
+        // A missing party member usually dooms the mechanic; end cleanly for the whole group.
+        if (running && wasSeated)
         {
             DiagnosticLog.Info($"[Multiplayer] Ending the run because {who} left mid-fight.");
-            Plugin.Game.Leave();
+            if (Plugin.Game.World.Map.IsInInstance || ZoneControl.Current?.IsActive == true)
+                Plugin.Game.Leave();
+            BroadcastRunEnded(returnedToInn: true, $"{who} 离开了房间");
         }
+        OnRosterOrConfigChangedDuringReadyCheck(departedPeer: peerId);
         BroadcastLobbyState();
     }
 
@@ -803,9 +797,11 @@ public sealed partial class MultiplayerManager : IDisposable
         var job = LocalClassJob;
         if (job == 0 || job == announcedClassJob) return;
         announcedClassJob = job;
+        ownAppearanceData = Natives.BattleCharas.LocalPlayer.CaptureAppearance()?.Data ?? ownAppearanceData;
         if (IsHost)
         {
             Session.Jobs[MyPeerId] = job;
+            if (ownAppearanceData != null) Session.Appearances[MyPeerId] = ownAppearanceData;
             BroadcastLobbyState();
             return;
         }
@@ -880,7 +876,7 @@ public sealed partial class MultiplayerManager : IDisposable
     {
         RunEndReason = reason;
         DiagnosticLog.Warn($"[Multiplayer] Run ended: {reason}");
-        Plugin.ChatGui.PrintError($"[UmadLab] Run ended -- {reason}");
+        Plugin.ChatGui.PrintError($"[UmadLab] 对局已结束：{reason}");
         LobbyChanged?.Invoke();
     }
 
@@ -888,29 +884,39 @@ public sealed partial class MultiplayerManager : IDisposable
     {
         DiagnosticLog.Warn($"[Multiplayer] Refusing the host's start: {reason}.");
         _ = Send(new StartAbortMessage(MyPeerId, reason));
-        AnnounceRunEnded($"you couldn't start: {reason}");
+        AnnounceRunEnded($"无法开始：{reason}");
     }
 
     // The preconditions Game.ZoneIn/StartScenario enforce, checked up front so a failure is reported
-    // instead of a silent no-op. A claimed tank role must be on a tank job: bot mitigation picks
-    // ability ids off the seat's job.
+    // instead of a silent no-op.
     private string? CheckOwnStartReadiness() => CheckOwnStartReadiness(out _);
 
     private string? CheckOwnStartReadiness(out string? settling)
     {
-        if (Natives.Zone.StartBlockedReason(out settling) is { } blocked) return blocked;
-        if (MyClaimedRole is { } role && role.IsTank())
-        {
-            var jobId = Natives.BattleCharas.LocalPlayer.ClassJob;
-            if (!PartyPresets.SkipRoleForJob(jobId).IsTank())
-                return "queued as a tank role but not on a tank job";
-        }
+        if (Natives.Zone.StartBlockedReason(out settling) is { } blocked)
+            return LocalizeStartBlockReason(blocked);
         return null;
     }
 
-    // Doesn't start immediately: every claimed peer first confirms readiness
-    // (StartCheckMessage), so a peer who isn't in an inn fails loudly here rather than
-    // silently seconds later.
+    private static string LocalizeStartBlockReason(string blocked)
+    {
+        if (string.Equals(blocked, "not in an inn", StringComparison.Ordinal))
+            return "当前不在旅馆内";
+        if (string.Equals(blocked, "zoning", StringComparison.Ordinal))
+            return "正在过图";
+        if (string.Equals(blocked, "not logged in", StringComparison.Ordinal))
+            return "未登录角色";
+        if (string.Equals(blocked, "seated, dozing or in an emote", StringComparison.Ordinal))
+            return "当前处于坐下/表情状态";
+        if (string.Equals(blocked, "a fashion accessory is out", StringComparison.Ordinal))
+            return "请先收起时尚配饰";
+        if (blocked.StartsWith("busy", StringComparison.Ordinal))
+            return "当前处于忙碌状态";
+        return blocked;
+    }
+
+    // Doesn't start immediately: first checks every room member is in an inn (StartCheckMessage),
+    // then opens the Ready Check popup for real-time seating/swapping and 2s auto-launch.
     public void StartScenario(ScenarioSelection? selection)
     {
         if (!IsHost || relay == null) return;
@@ -919,9 +925,9 @@ public sealed partial class MultiplayerManager : IDisposable
             DiagnosticLog.Warn("[Multiplayer] Cannot start: not connected to the relay.");
             return;
         }
-        if (MyClaimedRole == null)
+        if (IsRadminRequiredAndOffline)
         {
-            DiagnosticLog.Warn("[Multiplayer] Cannot start: host has not claimed a role.");
+            DiagnosticLog.Warn("[Multiplayer] Cannot start: Radmin VPN is offline.");
             return;
         }
         if (selection is not { Scenario: { SupportsMultiplayer: true } selectedScenario })
@@ -949,12 +955,12 @@ public sealed partial class MultiplayerManager : IDisposable
         Session.SelectedWaymark = selection.Waymark;
         hostSeed = selection.Seed;
         // ApplyClaim already rejects these; this closes the race.
-        if (Session.ClaimedBy.Values.Any(IsVersionMismatched))
+        if (Session.Names.Keys.Any(IsVersionMismatched))
         {
-            DiagnosticLog.Warn("[Multiplayer] Cannot start: one or more claimed players are on a different plugin build.");
+            DiagnosticLog.Warn("[Multiplayer] Cannot start: one or more players are on a different plugin build.");
             return;
         }
-        if (IsStartCheckPending) return;
+        if (IsStartCheckPending || IsReadyCheckActive) return;
 
         Natives.Zone.EndSpeedBuffs();
         if (CheckOwnStartReadiness(out var settling) is { } ownReason)
@@ -968,7 +974,7 @@ public sealed partial class MultiplayerManager : IDisposable
                 return;
             }
             startWait.Cancel();
-            StartCheckFailureReason = $"You cannot start: {ownReason}.";
+            StartCheckFailureReason = $"无法开始：{Session.NameOf(MyPeerId)} {ownReason}";
             DiagnosticLog.Info($"[Multiplayer] Cannot start: {ownReason}.");
             LobbyChanged?.Invoke();
             return;
@@ -978,13 +984,11 @@ public sealed partial class MultiplayerManager : IDisposable
         StartCheckFailureReason = null;
         RunEndReason = null;
         startCheckFailures.Clear();
-        startCheckTimer = 0f;
-        pendingStartResponses = Session.ClaimedBy.Values.Where(id => id != MyPeerId).ToHashSet();
-        // Don't wait out the full timeout for someone already known gone.
+        pendingStartResponses = Session.Names.Keys.Where(id => id != MyPeerId).ToHashSet();
         foreach (var peerId in pendingStartResponses.ToList())
         {
             if (!IsPeerStale(peerId)) continue;
-            startCheckFailures[peerId] = "disconnected";
+            startCheckFailures[peerId] = "已断线";
             pendingStartResponses.Remove(peerId);
         }
         DiagnosticLog.Info($"[Multiplayer] Start requested -- waiting on readiness from: {string.Join(", ", pendingStartResponses.Select(Session.NameOf))}.");
@@ -1015,14 +1019,14 @@ public sealed partial class MultiplayerManager : IDisposable
         pendingStartResponses = null;
         if (startCheckFailures.Count > 0)
         {
-            var summary = string.Join(", ", startCheckFailures.Select(kv => $"{Session.NameOf(kv.Key)} ({kv.Value})"));
-            StartCheckFailureReason = $"{startCheckFailures.Count} player(s) cannot start: {summary}.";
+            var summary = string.Join("、", startCheckFailures.Select(kv => $"{Session.NameOf(kv.Key)} {kv.Value}"));
+            StartCheckFailureReason = $"无法开始：{summary}";
             DiagnosticLog.Info($"[Multiplayer] Start check failed: {StartCheckFailureReason}");
             LobbyChanged?.Invoke();
             return;
         }
-        DiagnosticLog.Info("[Multiplayer] Start check passed -- starting the scenario.");
-        ActuallyStartScenario();
+        DiagnosticLog.Info("[Multiplayer] Start check passed -- opening Ready Check.");
+        OpenReadyCheck();
     }
 
     private void ActuallyStartScenario()
@@ -1030,6 +1034,8 @@ public sealed partial class MultiplayerManager : IDisposable
         if (MyClaimedRole is not { } myRole) return;
 
         if (TryResolveScenario() is not { } scenario) return;
+        if (Session.ChainMode)
+            PrepareChainStageBeforeInitialStart(scenario);
         var networkRoles = Session.ClaimedBy.Where(kv => kv.Value != MyPeerId).Select(kv => kv.Key).ToHashSet();
         DiagnosticLog.Info($"[Multiplayer] Host starting '{scenario.Name}' as {myRole}. Network roles: {string.Join(", ", networkRoles.Select(r => $"{r}={Session.NameOf(Session.ClaimedBy[r])}"))}.");
 
@@ -1057,7 +1063,6 @@ public sealed partial class MultiplayerManager : IDisposable
         var p = new RunScenarioParams(scenario, new LobbyPartyProvider(this, isPeer: false), Session.SelectedAi, Session.SelectedWaymark, hostSeed ?? NextSeed());
         hostRunParams = p;
         pendingEntered = networkRoles.Select(r => Session.ClaimedBy[r]).ToHashSet();
-        enterTimer = 0f;
         hostStageSetFor = null;
         recorder ??= PacketRecorder.Install();
         _ = Send(new EnterMessage());
@@ -1067,6 +1072,12 @@ public sealed partial class MultiplayerManager : IDisposable
         else
             Plugin.Game.ZoneIn(zone, SessionMode.Host, refusal =>
             {
+                if (!running)
+                {
+                    if (Plugin.Game.World.Map.IsInInstance || ZoneControl.Current?.IsActive == true)
+                        Plugin.Game.Leave();
+                    return;
+                }
                 if (refusal != null) OnHostStartResolved(refusal);
                 else Plugin.Game.PrepareRun(p, OnHostStageSet);
             });
@@ -1076,7 +1087,12 @@ public sealed partial class MultiplayerManager : IDisposable
     // The first stage of a stay is each client's own; the run, and every later stage, is recorded.
     private void OnHostStageSet(string? refusal)
     {
-        if (!running) return;
+        if (!running)
+        {
+            if (Plugin.Game.World.Map.IsInInstance || ZoneControl.Current?.IsActive == true)
+                Plugin.Game.Leave();
+            return;
+        }
         if (refusal != null)
         {
             OnHostStartResolved(refusal);
@@ -1095,7 +1111,7 @@ public sealed partial class MultiplayerManager : IDisposable
         if (refusal != null)
         {
             DiagnosticLog.Warn($"[Multiplayer] Host's own start was refused: {refusal}.");
-            StartCheckFailureReason = $"You couldn't start: {refusal}.";
+            StartCheckFailureReason = $"无法开始：{refusal}";
             if (Plugin.Game.World.Map.IsInInstance) Plugin.Game.Leave();
             // Any lobby broadcast made while the start was queued carried Started.
             BroadcastRunEnded(returnedToInn: true);
@@ -1109,6 +1125,7 @@ public sealed partial class MultiplayerManager : IDisposable
     // packets: a peer sets its own run up first, as this host did before sending them.
     private void AnnounceStart()
     {
+        ResetVisualSyncState();
         lastRoles = null;
         _ = Send(LobbyMessage());
         _ = Send(new StartMessage(HostRunClock()));
@@ -1164,9 +1181,15 @@ public sealed partial class MultiplayerManager : IDisposable
 
     // Names for the puppets: every role claimed by someone else, the host's included from a
     // peer's side.
-    internal Dictionary<PartyRole, NetworkSeat> ClaimedRoleSeats() =>
-        Session.ClaimedBy.Where(kv => kv.Value != MyPeerId)
-            .ToDictionary(kv => kv.Key, kv => new NetworkSeat(Session.NameOf(kv.Value), Session.JobOf(kv.Value)));
+    internal Dictionary<PartyRole, NetworkSeat> ClaimedRoleSeats()
+    {
+        var syncAppearance = Plugin.Config?.SyncTeammateAppearance ?? true;
+        return Session.ClaimedBy.Where(kv => kv.Value != MyPeerId)
+            .ToDictionary(kv => kv.Key, kv => new NetworkSeat(
+                Session.NameOf(kv.Value),
+                Session.JobOf(kv.Value),
+                syncAppearance ? Session.AppearanceOf(kv.Value) : null));
+    }
 
     // After every seating and roster change. A seat nobody claimed is the host's bot.
     private void TagBotSeats()

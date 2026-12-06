@@ -250,27 +250,82 @@ public sealed unsafe class LocalPlayerInputHooks : ILocalPlayerInput
         ScanAndLogActiveStatuses();
     }
 
+    private static string DumpLiveStatuses(BattleChara* bc)
+    {
+        if (bc == null) return "null";
+        var sb = new System.Text.StringBuilder();
+        var statuses = bc->StatusManager.Status;
+        for (var i = 0; i < statuses.Length && i < 60; i++)
+        {
+            var s = statuses[i];
+            if (s.StatusId == 0) continue;
+            if (sb.Length > 0) sb.Append(',');
+            sb.Append($"{i}:{s.StatusId}(p={s.Param},r={s.RemainingTime:F1},src=0x{s.SourceObject.ObjectId:X})");
+        }
+        return sb.ToString();
+    }
+
+    private static bool IsSamDiagAction(uint id)
+        => id is 7867 or 7487 or 7488 or 7489 or 36965 or 36966 or 25781 or 25782;
+
     private bool UseActionDetour(ActionManager* self, ActionType actionType, uint actionId, ulong targetId, uint extraParam, ActionManager.UseActionMode mode, uint comboRouteId, bool* outOptAreaTargeted)
     {
         RecordRecentAction(actionId, actionType);
         // The hotbar presses the button's own id; what runs is what the button is adjusted to, which
         // the action itself can change (enchanted melee spending the mana its swap depends on).
         var ran = actionType == ActionType.Action ? self->GetAdjustedActionId(actionId) : actionId;
-        if (AdjustActionStatus?.Invoke(actionType, ran, true) is > 0) return false;
+        var diagSam = actionType == ActionType.Action && (IsSamDiagAction(actionId) || IsSamDiagAction(ran));
+        uint extraOrig = 0, extraRan = 0;
+        uint stOrig = 0, stRan = 0;
+        if (diagSam)
+        {
+            stOrig = actionStatusHook.Original(self, actionType, actionId, targetId, true, true, &extraOrig);
+            stRan = actionStatusHook.Original(self, actionType, ran, targetId, true, true, &extraRan);
+        }
+        if (AdjustActionStatus?.Invoke(actionType, ran, true) is > 0)
+        {
+            if (diagSam) LogSamUse(mode, actionId, ran, targetId, stOrig, extraOrig, stRan, extraRan, result: false, queued: false, blockedByAdjust: true);
+            return false;
+        }
         var sequence = self->LastUsedActionSequence;
         var result = useActionHook.Original(self, actionType, actionId, targetId, extraParam, mode, comboRouteId, outOptAreaTargeted);
+        var queued = result && Queued(self, actionId, ran, sequence);
+        if (diagSam) LogSamUse(mode, actionId, ran, targetId, stOrig, extraOrig, stRan, extraRan, result, queued, blockedByAdjust: false);
         if (result)
         {
             actionUsedSincePoll = true;
             // A press during the GCD succeeds by queueing; it runs later, through here again. Reporting
             // it now would apply its effects before it runs and can leave it unusable when it does.
-            if (!Queued(self, actionId, ran, sequence))
+            if (!queued)
             {
                 LastActionLocation = null;
                 ActionExecuted?.Invoke(actionType, ran, targetId);
             }
         }
         return result;
+    }
+
+    private static void LogSamUse(ActionManager.UseActionMode useMode, uint actionId, uint ran, ulong targetId, uint stOrig, uint extraOrig, uint stRan, uint extraRan, bool result, bool queued, bool blockedByAdjust)
+    {
+        var simMode = Plugin.Game?.Mode?.ToString() ?? "None";
+        var jgm = JobGaugeManager.Instance();
+        byte sen = 0, kaeshi = 0, kenki = 0, med = 0;
+        if (jgm != null)
+        {
+            sen = (byte)jgm->Samurai.SenFlags;
+            kaeshi = (byte)jgm->Samurai.Kaeshi;
+            kenki = jgm->Samurai.Kenki;
+            med = jgm->Samurai.MeditationStacks;
+        }
+        var bc = (BattleChara*)(Plugin.ObjectTable.LocalPlayer?.Address ?? 0);
+        var ps = UIState.Instance();
+        var bcLvl = bc != null ? bc->Level : (byte)0;
+        var curLvl = ps != null ? ps->PlayerState.CurrentLevel : (short)0;
+        var syncLvl = ps != null ? ps->PlayerState.SyncedLevel : (short)0;
+        Core.DiagnosticLog.Info(
+            $"[sam-diag use] mode={simMode} useMode={useMode} action={actionId} ran={ran} target=0x{targetId:X} " +
+            $"stOrig={stOrig}(extra={extraOrig}) stRan={stRan}(extra={extraRan}) blocked={blockedByAdjust} res={result} queued={queued} " +
+            $"gauge=(sen={sen},kaeshi={kaeshi},kenki={kenki},med={med}) lvl={bcLvl}/{curLvl}/{syncLvl} statuses=[{DumpLiveStatuses(bc)}]");
     }
 
     private static bool Queued(ActionManager* self, uint actionId, uint ran, uint sequence)

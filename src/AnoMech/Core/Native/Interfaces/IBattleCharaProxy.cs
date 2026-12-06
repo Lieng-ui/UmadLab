@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Numerics;
+using AnoMech.Core.Game.Party;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using FFXIVClientStructs.FFXIV.Client.Game.Object;
 
@@ -46,6 +47,10 @@ public interface IBattleCharaProxy
     bool IsDrawObjectVisible { get; }
 
     byte ModelState { get; }
+
+    bool IsWeaponDrawn => false;
+    PlayerAppearance? CaptureAppearance() => null;
+    void ApplyAppearanceFlags(bool isWeaponHidden, bool isVisorToggled, bool vieraEarsHidden) { }
 
     // ── Casting ──────────────────────────────────────────────────────────────
 

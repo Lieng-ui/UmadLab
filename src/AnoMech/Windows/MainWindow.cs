@@ -29,6 +29,7 @@ public unsafe class MainWindow : Window, IDisposable
     private const float ScenarioButtonExtraPadding = 6f;
     private const float SetupDropdownWidth = 180f;
     private const string ChainerSelectionKey = "__UMAD_CHAINER__";
+    private const string MultiplayerSelectionKey = "__UMAD_MULTIPLAYER__";
 
     internal static readonly Vector4 StartColor = new(0.18f, 0.40f, 0.24f, 0.92f);
     internal static readonly Vector4 StopColor = new(0.45f, 0.14f, 0.16f, 0.92f);
@@ -47,7 +48,7 @@ public unsafe class MainWindow : Window, IDisposable
     private readonly TitleBarButton autoCollapseButton;
     private IZone? _openZone;
     internal ScenarioPanelWindow ScenarioPanel { get; }
-    internal PartyPanelWindow PartyPanel { get; }
+    internal ReadyCheckWindow ReadyCheck { get; }
     private readonly MultiplayerUi multiplayerUi;
     internal Vector2 ScenarioPanelAnchor { get; private set; }
     internal Vector2 RightPanelAnchor { get; private set; }
@@ -55,15 +56,17 @@ public unsafe class MainWindow : Window, IDisposable
     internal bool IsActuallyCollapsed { get; private set; }
     private float _windowChromeHeight;
     internal IScenario? SelectedScenario => _selectedScenario;
+    internal bool IsChainerSelected => _chainerSelected;
     private IScenario? _selectedScenario;
 
     internal ScenarioSelection? Selection => _selectedScenario is { } scenario
-        ? new ScenarioSelection(scenario, HasStartableStrat() ? _selectedStrat : null, _selectedWaymark, SelectedSeed, _roleOverride)
+        ? new ScenarioSelection(scenario, HasStartableStrat() ? _selectedStrat : null, _selectedWaymark, SelectedSeed, InSession ? null : _roleOverride)
         : null;
 
     private PartyRole? _roleOverride;
     private bool _soloMode;
     private bool _chainerSelected;
+    private bool _multiplayerSelected;
 
     // Index into the selected scenario's AiStrats; remembered per scenario in
     // Plugin.Config.SelectedStratByScenario and restored on switch/reload. -1 when a
@@ -121,17 +124,25 @@ public unsafe class MainWindow : Window, IDisposable
         var uiScale = ImGuiHelpers.GlobalScale;
         SizeConstraints = new WindowSizeConstraints
         {
-            MinimumSize = new Vector2(220, 80) * uiScale,
+            MinimumSize = new Vector2(280f, 80f),
             MaximumSize = new Vector2(float.MaxValue, float.MaxValue)
         };
         Flags |= ImGuiWindowFlags.AlwaysAutoResize;
 
         this.plugin = plugin;
         ScenarioPanel = new ScenarioPanelWindow(this);
-        PartyPanel = new PartyPanelWindow(this, Plugin.Multiplayer);
+        ReadyCheck = new ReadyCheckWindow(Plugin.Multiplayer);
         multiplayerUi = new MultiplayerUi(plugin);
+        Plugin.Multiplayer.CurrentScenarioLabelProvider = () => _chainerSelected
+            ? $"串联器（{UmadEncounterChain.Stages[Math.Clamp(Plugin.UmadChain.StartPhaseIndex, 0, UmadEncounterChain.Stages.Length - 1)].Label}）"
+            : _selectedScenario is { } s ? FormatScenarioLabel(s) : "";
         IsOpen = false;
         RestoreSelectedScenario();
+        _roleOverride = Plugin.Config.LastSelectedRole is { } savedRole && Enum.IsDefined(savedRole)
+            ? savedRole
+            : null;
+        if (_roleOverride is { } restoredRole)
+            Plugin.UmadChain.SelectedRole = restoredRole;
 
         autoCollapseButton = new TitleBarButton
         {
@@ -176,38 +187,52 @@ public unsafe class MainWindow : Window, IDisposable
 
     // In a session the run counts from the start handshake, before Game has one.
     private bool RunActive => Plugin.Multiplayer.SessionCode != null
-        ? Plugin.Multiplayer.IsRunning
+        ? (Plugin.Multiplayer.IsRunning || Plugin.Multiplayer.IsChainWaitingTransition)
         : (Plugin.Game.Status >= SessionStatus.Running || Plugin.UmadChain.IsWaitingTransition);
 
     private bool InSession => Plugin.Multiplayer.InSession;
     private bool IsGuest => Plugin.Multiplayer.SessionCode != null && !Plugin.Multiplayer.IsHost;
 
-    // The whole window becomes the multiplayer setup screen until a session starts.
-    private bool _showMultiplayerSetup;
-    internal bool ShowingMultiplayerSetup => _showMultiplayerSetup && !InSession;
     private bool _wasInSession;
 
     internal void OpenMultiplayer()
     {
+        SelectMultiplayer();
         IsOpen = true;
-        if (!InSession) _showMultiplayerSetup = true;
+        BringToFront();
     }
 
-    // A session that ended on someone else's terms reopens the setup screen, where its reason
-    // is shown; leaving on our own returns to the scenario view.
+    // A session that ended on someone else's terms switches back to the multiplayer tab so its
+    // reason is shown.
     private void TrackSessionEnd()
     {
         var inSession = InSession;
-        if (inSession) _showMultiplayerSetup = false;
-        else if (_wasInSession && Plugin.Multiplayer.SessionEndReason != null) _showMultiplayerSetup = true;
+        if (!inSession && _wasInSession && Plugin.Multiplayer.SessionEndReason != null)
+            SelectMultiplayer(persist: false);
         _wasInSession = inSession;
     }
 
-    // A guest runs whatever the host picked, so its window shows that scenario.
+    // A guest runs whatever the host picked, so its window follows that scenario.
     private void FollowHostScenario()
     {
-        if (!IsGuest || Plugin.Multiplayer.TryResolveScenario() is not { } hostScenario) return;
-        if (_chainerSelected || _selectedScenario != hostScenario) SelectScenario(hostScenario, persist: false);
+        if (!IsGuest) return;
+        if (Plugin.Multiplayer.Session.ChainMode)
+        {
+            if (Plugin.Multiplayer.TryResolveScenario() is { } chainScenario && _selectedScenario != chainScenario)
+                ApplyScenarioSelection(chainScenario, persist: false);
+            if (!_multiplayerSelected && !_chainerSelected)
+                SelectChainer(persist: false);
+            return;
+        }
+        if (Plugin.Multiplayer.TryResolveScenario() is not { } hostScenario) return;
+        if (_multiplayerSelected)
+        {
+            if (_selectedScenario != hostScenario)
+                ApplyScenarioSelection(hostScenario, persist: false);
+            return;
+        }
+        if (_chainerSelected || _selectedScenario != hostScenario)
+            SelectScenario(hostScenario, persist: false);
     }
 
     // The window is collapsible while a scenario runs, and expands again when the run ends.
@@ -285,13 +310,24 @@ public unsafe class MainWindow : Window, IDisposable
             ? StyleColor(ImGuiCol.Text)
             : StyleColor(ImGuiCol.TextDisabled);
 
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowTitleAlign, new Vector2(0f, 0.5f));
+
         var uiScale = ImGuiHelpers.GlobalScale;
+        var style = ImGui.GetStyle();
+        var hashIdx = WindowName.IndexOf("###", StringComparison.Ordinal);
+        var visibleTitle = hashIdx >= 0 ? WindowName[..hashIdx] : WindowName;
+        var titleWidth = ImGui.CalcTextSize(visibleTitle).X;
+        var buttonCount = 3 + TitleBarButtons.Count;
+        var buttonsWidth = buttonCount * (ImGui.GetFrameHeight() + style.ItemInnerSpacing.X);
+        var titleBarMinWidthPx = titleWidth + buttonsWidth + style.FramePadding.X * 2f + 20f * uiScale;
+        var minimumWidth = MathF.Max(260f, titleBarMinWidthPx / uiScale);
+
         var minimumHeight = 80f;
         if (ScenarioPanel.RequestedOpen && ScenarioPanel.NaturalHeight > 0f)
             minimumHeight = Math.Max(minimumHeight, (_windowChromeHeight + ScenarioPanel.NaturalHeight) / uiScale);
         SizeConstraints = new WindowSizeConstraints
         {
-            MinimumSize = new Vector2(220f, minimumHeight),
+            MinimumSize = new Vector2(minimumWidth, minimumHeight),
             MaximumSize = new Vector2(float.MaxValue, float.MaxValue)
         };
     }
@@ -300,6 +336,7 @@ public unsafe class MainWindow : Window, IDisposable
     {
         var window = ImGuiP.FindWindowByName(WindowName);
         IsActuallyCollapsed = !window.IsNull && window.Collapsed;
+        ImGui.PopStyleVar();
     }
 
     public override void Draw()
@@ -310,10 +347,7 @@ public unsafe class MainWindow : Window, IDisposable
         _windowChromeHeight = contentTop - windowPos.Y;
         ScenarioPanelHeight = windowPos.Y + ImGui.GetWindowSize().Y - contentTop;
         RightPanelAnchor = new Vector2(windowPos.X + ImGui.GetWindowSize().X, contentTop);
-        if (ShowingMultiplayerSetup)
-            multiplayerUi.DrawSetupScreen(() => _showMultiplayerSetup = false);
-        else
-            DrawMainContent();
+        DrawMainContent();
     }
 
     // Size the left panel to the widest scenario label so names never clip as scenarios are added.
@@ -329,6 +363,7 @@ public unsafe class MainWindow : Window, IDisposable
                     widest = Math.Max(widest, ImGui.CalcTextSize(FormatScenarioLabel(scenario)).X + style.IndentSpacing);
         }
         widest = Math.Max(widest, ImGui.CalcTextSize("串联器").X + style.IndentSpacing);
+        widest = Math.Max(widest, ImGui.CalcTextSize("联机 (房间中)").X + style.IndentSpacing);
         var measured = widest
             + style.FramePadding.X * 2
             + style.CellPadding.X * 2
@@ -356,7 +391,9 @@ public unsafe class MainWindow : Window, IDisposable
         {
             var shouldOpen = _openZone == zone;
             ImGui.SetNextItemOpen(shouldOpen, ImGuiCond.Always);
-            var containsSelection = _chainerSelected ? zone == UmadZone.Instance : ZoneContains(zone, _selectedScenario);
+            var containsSelection = (_chainerSelected || _multiplayerSelected)
+                ? zone == UmadZone.Instance
+                : ZoneContains(zone, _selectedScenario);
             var headerColor = BlendColor(
                 StyleColor(ImGuiCol.WindowBg),
                 StyleColor(ImGuiCol.Header),
@@ -388,8 +425,9 @@ public unsafe class MainWindow : Window, IDisposable
         foreach (var phase in Plugin.Game.Catalog.PhasesOf(zone))
             foreach (var scenario in Plugin.Game.Catalog.ScenariosOf(phase))
             {
-                var selected = !_chainerSelected && _selectedScenario == scenario;
+                var selected = !_chainerSelected && !_multiplayerSelected && _selectedScenario == scenario;
                 var mpUnsupported = inSession && !scenario.SupportsMultiplayer;
+                var disabled = mpUnsupported || (guest && _selectedScenario != scenario);
                 if (selected) PushSelectedScenarioStyle();
                 else PushScenarioHoverStyle();
                 // Zone-qualified: two zones can hold same-named scenarios (UMAD and UCOB
@@ -397,11 +435,11 @@ public unsafe class MainWindow : Window, IDisposable
                 // button unclickable.
                 ImGui.PushID(scenario.FullName());
                 var buttonWidth = sectionRight - ImGui.GetCursorScreenPos().X;
-                ImGui.BeginDisabled(mpUnsupported || guest);
+                ImGui.BeginDisabled(disabled);
                 var clicked = ImGui.Button(FormatScenarioLabel(scenario), new Vector2(buttonWidth, 0));
                 ImGui.EndDisabled();
-                if ((mpUnsupported || guest) && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                    ImGui.SetTooltip(guest ? "The host picks the scenario." : "This scenario doesn't support multiplayer.");
+                if (disabled && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                    ImGui.SetTooltip(guest && _selectedScenario != scenario ? "联机模式下由房主选择场景。" : "该场景暂不支持联机。");
                 if (selected)
                 {
                     DrawSelectionAccent();
@@ -422,15 +460,16 @@ public unsafe class MainWindow : Window, IDisposable
             ImGui.Spacing();
 
             var chainSelected = _chainerSelected;
+            var chainDisabled = IsGuest && !Plugin.Multiplayer.Session.ChainMode;
             if (chainSelected) PushSelectedScenarioStyle();
             else PushScenarioHoverStyle();
             ImGui.PushID(ChainerSelectionKey);
             var buttonWidth = sectionRight - ImGui.GetCursorScreenPos().X;
-            ImGui.BeginDisabled(inSession);
+            ImGui.BeginDisabled(chainDisabled);
             var chainClicked = ImGui.Button("串联器", new Vector2(buttonWidth, 0));
             ImGui.EndDisabled();
-            if (inSession && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                ImGui.SetTooltip("联机模式暂不支持串联器。");
+            if (chainDisabled && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                ImGui.SetTooltip("联机模式下由房主选择场景。");
             if (chainSelected)
             {
                 DrawSelectionAccent();
@@ -442,6 +481,31 @@ public unsafe class MainWindow : Window, IDisposable
             }
             ImGui.PopID();
             if (chainClicked) SelectChainer();
+
+            ImGui.Spacing();
+
+            var mpSelected = _multiplayerSelected;
+            var mpDisabled = Plugin.Game.World.Map.IsInInstance && !inSession;
+            if (mpSelected) PushSelectedScenarioStyle();
+            else PushScenarioHoverStyle();
+            ImGui.PushID(MultiplayerSelectionKey);
+            var mpButtonWidth = sectionRight - ImGui.GetCursorScreenPos().X;
+            ImGui.BeginDisabled(mpDisabled);
+            var mpClicked = ImGui.Button(inSession ? "联机 (房间中)###umad_mp_tab" : "联机###umad_mp_tab", new Vector2(mpButtonWidth, 0));
+            ImGui.EndDisabled();
+            if (mpDisabled && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                ImGui.SetTooltip("请先离开当前模拟副本再使用联机。");
+            if (mpSelected)
+            {
+                DrawSelectionAccent();
+                ImGui.PopStyleColor(3);
+            }
+            else
+            {
+                ImGui.PopStyleColor(2);
+            }
+            ImGui.PopID();
+            if (mpClicked) SelectMultiplayer();
         }
         ImGui.PopStyleVar(2);
     }
@@ -452,6 +516,11 @@ public unsafe class MainWindow : Window, IDisposable
         if (string.Equals(Plugin.Config.LastSelectedScenario, ChainerSelectionKey, StringComparison.Ordinal))
         {
             SelectChainer(persist: false);
+            return;
+        }
+        if (string.Equals(Plugin.Config.LastSelectedScenario, MultiplayerSelectionKey, StringComparison.Ordinal))
+        {
+            SelectMultiplayer(persist: false);
             return;
         }
         foreach (var scenario in Plugin.Game.Catalog.Scenarios)
@@ -472,11 +541,28 @@ public unsafe class MainWindow : Window, IDisposable
             _waymarkMemory[previousScenario.Phase.Zone] = _selectedWaymark;
 
         _chainerSelected = true;
+        _multiplayerSelected = false;
         _openZone = UmadZone.Instance;
 
         if (persist)
         {
             Plugin.Config.LastSelectedScenario = ChainerSelectionKey;
+            Plugin.Config.Save();
+        }
+    }
+
+    internal void SelectMultiplayer(bool persist = true)
+    {
+        if (_selectedScenario is { } previousScenario)
+            _waymarkMemory[previousScenario.Phase.Zone] = _selectedWaymark;
+
+        _multiplayerSelected = true;
+        _chainerSelected = false;
+        _openZone = UmadZone.Instance;
+
+        if (persist)
+        {
+            Plugin.Config.LastSelectedScenario = MultiplayerSelectionKey;
             Plugin.Config.Save();
         }
     }
@@ -491,10 +577,16 @@ public unsafe class MainWindow : Window, IDisposable
     // Select a scenario and reset its per-scenario UI state (strat, waymark, remembered region).
     private void SelectScenario(IScenario scenario, bool persist = true)
     {
+        _chainerSelected = false;
+        _multiplayerSelected = false;
+        ApplyScenarioSelection(scenario, persist);
+    }
+
+    private void ApplyScenarioSelection(IScenario scenario, bool persist)
+    {
         if (_selectedScenario is { } previousScenario)
             _waymarkMemory[previousScenario.Phase.Zone] = _selectedWaymark;
 
-        _chainerSelected = false;
         _selectedScenario = scenario;
         _openZone = scenario.Phase.Zone;
         _soloMode = false;
@@ -520,7 +612,7 @@ public unsafe class MainWindow : Window, IDisposable
         }
     }
 
-    private const string MpDisabledReason = "Disabled in a multiplayer session.";
+    private const string MpDisabledReason = "联机模式下不可用。";
 
     // Distinct, ordered region labels from the strats' IScenarioAi.Group; empty = ungrouped.
     private static IReadOnlyList<string> StratGroups(IScenario scenario)
@@ -539,6 +631,11 @@ public unsafe class MainWindow : Window, IDisposable
             DrawChainerContent(Plugin.Game, inSession);
             return;
         }
+        if (_multiplayerSelected)
+        {
+            DrawMultiplayerTab(Plugin.Game, inSession);
+            return;
+        }
 
         if (_selectedScenario == null)
         {
@@ -547,7 +644,6 @@ public unsafe class MainWindow : Window, IDisposable
             ImGui.TextDisabled("请选择一个场景");
             DrawBridgeStatus();
             if (inSession) DrawSession();
-            else DrawMultiplayerButton();
             return;
         }
 
@@ -583,11 +679,29 @@ public unsafe class MainWindow : Window, IDisposable
         if (inSession) game.EventTimeScale = 1f;
 #endif
         DrawChainerHeader(game, chain);
-        if (inSession) DrawSession();
+        if (inSession) DrawSession(forChainer: true);
         DrawChainerPrimaryActions(game, chain, inSession);
         DrawLocationHint();
 
-        if (chain.IsWaitingTransition)
+        if (inSession)
+        {
+            var mp = Plugin.Multiplayer;
+            if (mp.IsChainWaitingTransition)
+            {
+                ImGui.Spacing();
+                ImGui.TextColored(
+                    MistakeColor,
+                    $"转场不可选中等待中：即将进入 P{mp.ChainPendingNextStageIndex + 1}（剩余 {mp.ChainTransitionWaitRemaining:F2}s）");
+            }
+            else if (mp.IsChainRunning && mp.ChainCurrentStageIndex >= 0)
+            {
+                ImGui.Spacing();
+                ImGui.TextColored(
+                    RunningColor,
+                    $"运行中：{UmadEncounterChain.Stages[mp.ChainCurrentStageIndex].Label}");
+            }
+        }
+        else if (chain.IsWaitingTransition)
         {
             ImGui.Spacing();
             ImGui.TextColored(
@@ -606,10 +720,42 @@ public unsafe class MainWindow : Window, IDisposable
 
         ImGui.Spacing();
         var startRefusal = ChainStartRefusal(inSession);
-        UmadEncounterChainUi.DrawBody(chain, startRefusal != null, startRefusal);
+        var mpLocked = inSession && Plugin.Multiplayer.Session.Started;
+        UmadEncounterChainUi.DrawBody(
+            chain,
+            startRefusal != null,
+            startRefusal,
+            SyncRoleOverride,
+            inSession: inSession,
+            isGuest: IsGuest,
+            settingsLocked: mpLocked);
     }
 
-    private void DrawChainerHeader(AnoMech.Core.Game.Game game, UmadEncounterChain chain)
+    private void DrawMultiplayerTab(AnoMech.Core.Game.Game game, bool inSession)
+    {
+        DrawMultiplayerHeader(game, inSession);
+        if (!inSession && Plugin.UmadChain.IsInChainSession)
+        {
+            DrawChainerWorkingNotice();
+            return;
+        }
+
+        ImGui.Spacing();
+        string? scenarioLabel;
+        if ((inSession && Plugin.Multiplayer.Session.ChainMode) || (!inSession && _chainerSelected))
+        {
+            var phaseIdx = inSession ? Plugin.Multiplayer.Session.ChainStartPhase : Plugin.UmadChain.StartPhaseIndex;
+            var stage = UmadEncounterChain.Stages[Math.Clamp(phaseIdx, 0, UmadEncounterChain.Stages.Length - 1)].Label;
+            scenarioLabel = $"串联器（起始：{stage}）";
+        }
+        else
+        {
+            scenarioLabel = _selectedScenario is { } s ? FormatScenarioLabel(s) : null;
+        }
+        multiplayerUi.DrawMultiplayerTab(Selection, scenarioLabel);
+    }
+
+    private void DrawMultiplayerHeader(AnoMech.Core.Game.Game game, bool inSession)
     {
         var uiScale = ImGuiHelpers.GlobalScale;
         var contentStart = ImGui.GetCursorScreenPos();
@@ -618,16 +764,10 @@ public unsafe class MainWindow : Window, IDisposable
         ImGui.SameLine();
         ImGui.TextDisabled($"{UmadZone.Instance.Name} —");
         ImGui.SameLine(0f, 4f * uiScale);
-        ImGui.TextUnformatted("串联器");
-        if (chain.IsWaitingTransition)
+        ImGui.TextUnformatted("联机");
+        if (inSession)
         {
-            ImGui.SameLine(0f, 8f * uiScale);
-            ImGui.TextColored(MistakeColor, $"· 转场等待中 P{chain.PendingNextStageIndex + 1} ({chain.TransitionWaitRemaining:F2}s)");
-        }
-        else if (chain.IsActive && chain.CurrentStageIndex >= 0)
-        {
-            ImGui.SameLine(0f, 8f * uiScale);
-            ImGui.TextColored(RunningColor, $"· 运行中 ({UmadEncounterChain.Stages[chain.CurrentStageIndex].Label})");
+            DrawRoomStatusIfInSession();
         }
         else
         {
@@ -648,9 +788,68 @@ public unsafe class MainWindow : Window, IDisposable
             dividerY + ImGui.GetStyle().ItemSpacing.Y));
     }
 
+    private void DrawChainerHeader(AnoMech.Core.Game.Game game, UmadEncounterChain chain)
+    {
+        var uiScale = ImGuiHelpers.GlobalScale;
+        var contentStart = ImGui.GetCursorScreenPos();
+
+        DrawScenarioPanelToggle();
+        ImGui.SameLine();
+        ImGui.TextDisabled($"{UmadZone.Instance.Name} —");
+        ImGui.SameLine(0f, 4f * uiScale);
+        ImGui.TextUnformatted("串联器");
+        if (InSession && Plugin.Multiplayer.IsChainWaitingTransition)
+        {
+            ImGui.SameLine(0f, 8f * uiScale);
+            ImGui.TextColored(MistakeColor, $"· 转场等待中 P{Plugin.Multiplayer.ChainPendingNextStageIndex + 1} ({Plugin.Multiplayer.ChainTransitionWaitRemaining:F2}s)");
+        }
+        else if (InSession && Plugin.Multiplayer.IsChainRunning && Plugin.Multiplayer.ChainCurrentStageIndex >= 0)
+        {
+            ImGui.SameLine(0f, 8f * uiScale);
+            ImGui.TextColored(RunningColor, $"· 运行中 ({UmadEncounterChain.Stages[Plugin.Multiplayer.ChainCurrentStageIndex].Label})");
+        }
+        else if (chain.IsWaitingTransition)
+        {
+            ImGui.SameLine(0f, 8f * uiScale);
+            ImGui.TextColored(MistakeColor, $"· 转场等待中 P{chain.PendingNextStageIndex + 1} ({chain.TransitionWaitRemaining:F2}s)");
+        }
+        else if (chain.IsActive && chain.CurrentStageIndex >= 0)
+        {
+            ImGui.SameLine(0f, 8f * uiScale);
+            ImGui.TextColored(RunningColor, $"· 运行中 ({UmadEncounterChain.Stages[chain.CurrentStageIndex].Label})");
+        }
+        else
+        {
+            DrawRunStatus(game);
+        }
+        DrawRoomStatusIfInSession();
+        DrawBridgeStatus();
+
+        var dividerColor = StyleColor(ImGuiCol.TextDisabled);
+        dividerColor.W *= 0.35f;
+        var dividerY = contentStart.Y + ImGui.GetFrameHeight();
+        ImGui.GetWindowDrawList().AddLine(
+            new Vector2(ImGui.GetWindowPos().X, dividerY),
+            new Vector2(ImGui.GetWindowPos().X + ImGui.GetWindowSize().X, dividerY),
+            ImGui.GetColorU32(dividerColor),
+            1f * uiScale);
+        ImGui.SetCursorScreenPos(new Vector2(
+            contentStart.X,
+            dividerY + ImGui.GetStyle().ItemSpacing.Y));
+    }
+
     private static string? ChainStartRefusal(bool inSession)
     {
-        if (inSession) return "联机模式暂不支持串联器。";
+        if (inSession)
+        {
+            var mp = Plugin.Multiplayer;
+            if (mp.Session.Started || mp.IsRunning) return "战斗进行中。";
+            if (!mp.IsConnected) return "尚未连接到中继服务器。";
+            if (mp.IsRadminRequiredAndOffline) return "蓝灯 (Radmin VPN) 已关闭或离线，请先重新上线后再开始。";
+            if (mp.IsReadyCheckActive) return "正在等待全员准备确认...";
+            if (mp.Session.Names.Keys.Any(mp.IsVersionMismatched)) return "有成员的插件版本不一致，开始前全员需保持一致。";
+            return null;
+        }
         if (ZoneControl.StartBlockedReason(out var settling) is { } blocked)
             return settling != null ? $"等待 {settling} 稳定..." : $"无法开始：{blocked}";
         return null;
@@ -660,6 +859,30 @@ public unsafe class MainWindow : Window, IDisposable
     {
         var uiScale = ImGuiHelpers.GlobalScale;
         var actionSize = new Vector2(140f * uiScale, 32f * uiScale);
+
+        if (inSession)
+        {
+            if (RunActive)
+            {
+                if (DrawSemanticButton("停止", actionSize, StopColor))
+                    plugin.Runs.Reset();
+            }
+            else
+            {
+                multiplayerUi.DrawChainStartButton(actionSize, chain);
+            }
+
+            if (game.World.Map.IsInInstance)
+            {
+                ImGui.SameLine();
+                if (DrawSemanticButton("返回旅馆###leave-instance", actionSize, StopColor))
+                    plugin.Runs.Leave();
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip("将全队带回旅馆，所有成员仍保留在联机房间内。");
+            }
+            return;
+        }
+
         var startRefusal = ChainStartRefusal(inSession);
         var restart = chain.IsActive || game.ActiveScenario != null;
         var startLabel = restart ? "重新开始###chain-start" : "开始###chain-start";
@@ -710,7 +933,6 @@ public unsafe class MainWindow : Window, IDisposable
     // is broadcast and run; each is reset, not just disabled, so a stale pick can't apply.
     private void ReconcileSetup(bool mpConnected, bool mpGuest)
     {
-        if (mpConnected) _roleOverride = null;
         if (mpGuest)
         {
             _selectedStrat = 0;
@@ -868,6 +1090,7 @@ public unsafe class MainWindow : Window, IDisposable
         ImGui.SameLine(0f, 4f * uiScale);
         ImGui.TextUnformatted(FormatScenarioLabel(scenario));
         DrawRunStatus(game);
+        DrawRoomStatusIfInSession();
         DrawBridgeStatus();
 
         var dividerColor = StyleColor(ImGuiCol.TextDisabled);
@@ -896,11 +1119,50 @@ public unsafe class MainWindow : Window, IDisposable
         ImGui.EndTooltip();
     }
 
+    private static void DrawHeaderDotLabel(Vector4 color, string label, float spacingBefore = 10f)
+    {
+        var scale = ImGuiHelpers.GlobalScale;
+        ImGui.SameLine(0f, spacingBefore * scale);
+        var lineHeight = ImGui.GetTextLineHeight();
+        var radius = lineHeight * 0.28f;
+        var dotX = ImGui.GetCursorScreenPos().X + radius;
+        ImGui.Dummy(new Vector2(radius * 2f, lineHeight));
+        ImGui.SameLine(0f, 3f * scale);
+        ImGui.TextColored(color, label);
+        var centerY = (ImGui.GetItemRectMin().Y + ImGui.GetItemRectMax().Y) * 0.5f;
+        ImGui.GetWindowDrawList().AddCircleFilled(
+            new Vector2(dotX, centerY),
+            radius,
+            ImGui.GetColorU32(color));
+    }
+
+    private static void DrawRoomStatusIfInSession()
+    {
+        var mp = Plugin.Multiplayer;
+        if (!mp.InSession) return;
+        var color = !mp.IsConnected
+            ? (mp.IsReconnecting ? MultiplayerUi.WarnColor : MultiplayerUi.BadColor)
+            : (mp.IsRadminRequiredAndOffline || mp.IsHostStale)
+                ? MultiplayerUi.BadColor
+                : RunningColor;
+        DrawHeaderDotLabel(color, $"房间中 ({mp.Session.Names.Count}/8)");
+        if (ImGui.IsItemHovered())
+        {
+            if (mp.IsRadminRequiredAndOffline)
+                ImGui.SetTooltip(mp.Embedded.IsRunning
+                    ? "蓝灯 (Radmin VPN) 已关闭或离线，队友将无法连接当前房间。"
+                    : "蓝灯 (Radmin VPN) 已关闭或离线，当前房间连接已断开。");
+            else if (mp.IsHostStale)
+                ImGui.SetTooltip($"长时间未收到房主响应（{mp.SecondsSinceHostMessage:F0} 秒），房主可能已掉线或蓝灯离线。");
+            else if (!mp.IsConnected)
+                ImGui.SetTooltip(mp.IsReconnecting ? $"正在重连中继服务器...（第 {mp.ReconnectAttempt} 次）" : "未连接到联机房间。");
+        }
+    }
+
     // Three states: grey = bridge off, amber = on but nothing accepted a line yet, green = the
     // Endpoint answered. The label spells the state out so the colour is only a fast hint.
     private static void DrawBridgeStatus()
     {
-        var scale = ImGuiHelpers.GlobalScale;
         var enabled = Plugin.Config?.EnableActBridge ?? false;
         var connected = enabled && AnoMech.Core.Game.ActLogBridge.IsConnected;
         var color = !enabled
@@ -914,17 +1176,7 @@ public unsafe class MainWindow : Window, IDisposable
                 ? "桥接功能已启用"
                 : "桥接功能已启用，仍等待Endpoint";
 
-        ImGui.SameLine(0f, 10f * scale);
-        var lineHeight = ImGui.GetTextLineHeight();
-        var radius = lineHeight * 0.28f;
-        var cursor = ImGui.GetCursorScreenPos();
-        ImGui.GetWindowDrawList().AddCircleFilled(
-            new Vector2(cursor.X + radius, cursor.Y + lineHeight * 0.5f),
-            radius,
-            ImGui.GetColorU32(color));
-        ImGui.Dummy(new Vector2(radius * 2f, lineHeight));
-        ImGui.SameLine(0f, 3f * scale);
-        ImGui.TextColored(color, label);
+        DrawHeaderDotLabel(color, label);
 
         if (!ImGui.IsItemHovered()) return;
         ImGui.BeginTooltip();
@@ -1034,28 +1286,14 @@ public unsafe class MainWindow : Window, IDisposable
             if (DrawSemanticButton(inSession ? "返回旅馆###leave-instance" : "离开副本###leave-instance", actionSize, StopColor))
                 plugin.Runs.Leave();
             if (inSession && ImGui.IsItemHovered())
-                ImGui.SetTooltip("Takes the whole party back to the inn. Everyone stays in the session.");
-        }
-        else if (!inSession && !RunActive)
-        {
-            DrawMultiplayerButton(actionSize);
+                ImGui.SetTooltip("将全队带回旅馆，所有成员仍保留在联机房间内。");
         }
     }
 
-    private void DrawSession()
+    private void DrawSession(bool forChainer = false)
     {
-        multiplayerUi.DrawSessionStrip(PartyPanel);
-        multiplayerUi.DrawSessionMessages(Selection);
-    }
-
-    // Sessions start from the inn, like any scenario.
-    private void DrawMultiplayerButton(Vector2 size = default)
-    {
-#if DEBUG
-        if (!ZoneControl.IsInInn() || Plugin.Game.World.Map.IsInInstance) return;
-        ImGui.SameLine();
-        if (ImGui.Button("Multiplayer", size)) _showMultiplayerSetup = true;
-#endif
+        multiplayerUi.DrawSessionStrip();
+        multiplayerUi.DrawSessionMessages(Selection, forChainer ? Plugin.UmadChain : null);
     }
 
     private bool SoloSelected => false;
@@ -1182,13 +1420,23 @@ public unsafe class MainWindow : Window, IDisposable
         }
     }
 
+    internal void SyncRoleOverride(PartyRole? role)
+    {
+        _roleOverride = role;
+        Plugin.UmadChain.SelectedRole = role;
+        Plugin.Config.LastSelectedRole = role;
+        if (ScenarioSettingsSync.Serialize(Plugin.UmadChain.Settings) is { } chainJson)
+            Plugin.Config.ChainSettings = chainJson;
+        Plugin.Config.Save();
+    }
+
     private void DrawRoleSelector()
     {
         var idx = _roleOverride is { } role ? (int)role + 1 : 0;
         SettingsGrid.Row("位置:");
         ImGui.SetNextItemWidth(SetupDropdownWidth * ImGuiHelpers.GlobalScale);
         if (ImGui.Combo("##role", ref idx, RoleLabels, RoleLabels.Length))
-            _roleOverride = idx == 0 ? null : (PartyRole)(idx - 1);
+            SyncRoleOverride(idx == 0 ? null : (PartyRole)(idx - 1));
     }
 
     // Only meaningful when a scenario offers more than one strat; hidden otherwise.
@@ -1214,7 +1462,7 @@ public unsafe class MainWindow : Window, IDisposable
         }
         ImGui.EndDisabled();
         if (mpGuest && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip("Only the host's selection is used in multiplayer.");
+            ImGui.SetTooltip("联机模式下统一使用房主的选择。");
     }
 
     // Region buttons + a region-filtered strat dropdown, over the pick ReconcileStrat keeps valid.
@@ -1243,7 +1491,7 @@ public unsafe class MainWindow : Window, IDisposable
         SettingsGrid.Row("打法:");
         if (filtered.Count == 0)
         {
-            ImGui.TextDisabled("(no strats for this region yet)");
+            ImGui.TextDisabled("（该区服暂无打法）");
             return;
         }
 
@@ -1295,7 +1543,7 @@ public unsafe class MainWindow : Window, IDisposable
         ImGuiComponents.HelpMarker("请先回到旅馆再启动模拟场景。");
     }
 
-    private static string FormatScenarioLabel(IScenario scenario) => scenario.DisplayName() switch
+    internal static string FormatScenarioLabel(IScenario scenario) => scenario.DisplayName() switch
     {
         "P1 Full" => "P1 凯夫卡",
         "P2 Full" => "P2 神凯夫卡",

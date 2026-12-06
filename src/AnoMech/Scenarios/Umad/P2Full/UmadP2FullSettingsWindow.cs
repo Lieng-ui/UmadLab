@@ -1,3 +1,4 @@
+using System;
 using Dalamud.Bindings.ImGui;
 
 namespace AnoMech.Scenarios.Umad.P2Full;
@@ -16,7 +17,7 @@ public sealed class UmadP2FullSettingsWindow
             SettingsGrid.Row("开怪倒数 (s)");
             SettingsGrid.ItemWidth(180);
             if (ImGui.SliderFloat("##p2full_cd", ref cd, 0f, 15f, "%.0f s"))
-                Overrides.CountdownSeconds = cd;
+                Overrides.CountdownSeconds = MathF.Round(cd);
 
             var embrace1 = (int)Overrides.FirstUltimateEmbrace;
             SettingsGrid.Row("第一次终末双腕");

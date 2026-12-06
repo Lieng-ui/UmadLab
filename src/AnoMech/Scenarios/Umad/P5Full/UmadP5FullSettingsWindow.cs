@@ -24,7 +24,7 @@ public sealed class UmadP5FullSettingsWindow
             SettingsGrid.Row("过本击杀时间 (s)");
             SettingsGrid.ItemWidth(180);
             if (ImGui.SliderFloat("##umadp5full_clear", ref clearSec, 160f, 220f, "%.1f s"))
-                Overrides.ClearTimeSec = clearSec;
+                Overrides.ClearTimeSec = MathF.Round(clearSec * 10f) / 10f;
 
             SettingsGrid.End();
         }

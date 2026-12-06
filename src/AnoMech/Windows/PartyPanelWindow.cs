@@ -12,18 +12,11 @@ using static AnoMech.Windows.MultiplayerUi;
 
 namespace AnoMech.Windows;
 
-// Seats and host moderation for a multiplayer session, docked to the main window's right edge.
+// Seats for a multiplayer session, docked to the main window's right edge.
 internal sealed unsafe class PartyPanelWindow : Window
 {
-    private const string ConfirmPopupId = "##mpconfirm";
-
     private readonly MainWindow mainWindow;
     private readonly MultiplayerManager mp;
-    // Kick/Ban picked from a seat menu, confirmed in a popup at the panel's root.
-    private (Guid Peer, bool Ban)? pendingConfirm;
-    private bool openConfirm;
-
-    internal bool RequestedOpen { get; private set; } = true;
 
     internal PartyPanelWindow(MainWindow mainWindow, MultiplayerManager mp)
         : base("###AnoMechPartyPanel")
@@ -43,12 +36,9 @@ internal sealed unsafe class PartyPanelWindow : Window
         DisableWindowSounds = true;
     }
 
-    internal void ToggleRequested() => RequestedOpen = !RequestedOpen;
-
     public override void PreOpenCheck()
     {
-        IsOpen = RequestedOpen && mp.InSession && mainWindow.IsOpen && !mainWindow.IsActuallyCollapsed
-                 && !mainWindow.ShowingMultiplayerSetup;
+        IsOpen = mp.InSession && mainWindow.IsOpen && !mainWindow.IsActuallyCollapsed;
     }
 
     public override void PreDraw()
@@ -72,26 +62,23 @@ internal sealed unsafe class PartyPanelWindow : Window
 
     public override void Draw()
     {
-        ImGui.TextUnformatted("Party");
+        ImGui.TextUnformatted($"小队 ({mp.Session.ClaimedBy.Count}/8)");
         ImGui.Separator();
         DrawSeats();
         DrawLobby();
-        DrawBanned();
 
+#if DEBUG
         ImGui.Separator();
         // Locked once Started: the choreography only makes sense replayed from a fresh Start.
         var botControlled = mp.DebugBotControlled;
         ImGui.BeginDisabled(mp.Session.Started);
-        if (ImGui.Checkbox("Debug AI bot", ref botControlled))
+        if (ImGui.Checkbox("调试：AI 代打自身", ref botControlled))
             mp.SetDebugBotControlled(botControlled);
         ImGui.EndDisabled();
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip("Testing aid -- your seat is driven locally by the same AI a bot in that " +
-                             "seat would use. Entirely client-side. Locked once the fight starts.");
-#if DEBUG
+            ImGui.SetTooltip("测试辅助 — 你的座位由本地同职能 AI 接管，仅影响本地操作，开打后锁定。");
         RelayUsageReadout.Draw(mp);
 #endif
-        DrawConfirmPopup();
     }
 
     private void DrawSeats()
@@ -112,21 +99,29 @@ internal sealed unsafe class PartyPanelWindow : Window
             ImGui.TextUnformatted(SettingsGrid.RoleLabel(role));
 
             ImGui.TableNextColumn();
-            if (!claimed) ImGui.TextColored(MutedColor, "bot");
-            else if (mine) ImGui.TextUnformatted($"{mp.Session.NameOf(peerId)} (you)");
+            if (!claimed) ImGui.TextColored(MutedColor, "AI 替补");
+            else if (mine)
+            {
+                ImGui.TextUnformatted($"{mp.Session.NameOf(peerId)} (我)");
+                if (mp.IsReadyCheckActive && mp.IsPeerReady(peerId))
+                {
+                    ImGui.SameLine();
+                    ImGui.TextColored(GoodColor, "✓");
+                }
+            }
             else DrawPeerName(peerId);
 
             ImGui.TableNextColumn();
             if (mine)
             {
                 ImGui.BeginDisabled(mp.Session.Started);
-                if (SeatButton("Release")) mp.ReleaseRole();
+                if (SeatButton("离座")) mp.ReleaseRole();
                 ImGui.EndDisabled();
             }
             else if (!claimed)
             {
                 ImGui.BeginDisabled(mp.Session.Started || myMismatchVsHost);
-                if (SeatButton("Take")) mp.ClaimRole(role);
+                if (SeatButton("入座")) mp.ClaimRole(role);
                 ImGui.EndDisabled();
             }
             else if (mp.IsHost)
@@ -146,7 +141,7 @@ internal sealed unsafe class PartyPanelWindow : Window
             .ToList();
         if (unseated.Count == 0) return;
         ImGui.Spacing();
-        ImGui.TextDisabled("No seat yet");
+        ImGui.TextDisabled("未入座成员");
         foreach (var id in unseated)
         {
             ImGui.PushID(id.ToString());
@@ -162,50 +157,40 @@ internal sealed unsafe class PartyPanelWindow : Window
         }
     }
 
-    // A ban lasts the session.
-    private void DrawBanned()
-    {
-        if (!mp.IsHost || mp.BannedPeers.Count == 0) return;
-        ImGui.Spacing();
-        if (!ImGui.CollapsingHeader($"Banned ({mp.BannedPeers.Count})##banned")) return;
-        foreach (var (id, name) in mp.BannedPeers.ToList())
-        {
-            ImGui.PushID(id.ToString());
-            ImGui.Bullet();
-            ImGui.SameLine();
-            ImGui.TextUnformatted(name);
-            ImGui.SameLine();
-            if (ImGui.SmallButton("Unban")) mp.UnbanPeer(id);
-            ImGui.PopID();
-        }
-    }
-
     private void DrawPeerName(Guid peerId)
     {
-        // The host doesn't ping itself, so its row tracks time since its last broadcast.
         var isHostRow = peerId == mp.Session.HostId;
-        var stale = isHostRow ? mp.IsHostStale : mp.IsPeerStale(peerId);
+        var stale = isHostRow ? !mp.IsConnected : mp.IsPeerStale(peerId);
         if (isHostRow) DrawHostStatusDot(stale, mp.SecondsSinceHostMessage);
         else DrawStatusDot(mp.GetPeerStatus(peerId), stale);
         ImGui.SameLine();
 
         var mismatched = mp.IsVersionMismatched(peerId);
-        var name = mp.Session.NameOf(peerId) + (isHostRow ? " (host)" : "");
+        var name = mp.Session.NameOf(peerId) + (isHostRow ? " (房主)" : "");
         if (mismatched) ImGui.TextColored(WarnColor, $"{name} ⚠");
         else if (stale) ImGui.TextColored(BadColor, name);
         else ImGui.TextUnformatted(name);
-        if (mismatched && ImGui.IsItemHovered())
+        if (mp.IsReadyCheckActive && mp.IsPeerReady(peerId))
         {
-            var theirs = mp.Session.Builds.GetValueOrDefault(peerId);
-            ImGui.SetTooltip($"Different plugin build than yours -- everyone needs to match before starting.\nYours: {PluginBuildInfo.Version} ({PluginBuildInfo.ShortChecksum})\nTheirs: {theirs?.Version ?? "?"} ({theirs?.ShortChecksum ?? "?"})");
+            ImGui.SameLine();
+            ImGui.TextColored(GoodColor, "✓");
         }
+        if (mismatched && ImGui.IsItemHovered())
+            DrawVersionMismatchTooltip(mp, peerId);
+    }
+
+    internal static void DrawVersionMismatchTooltip(MultiplayerManager mp, Guid peerId)
+    {
+        var theirs = mp.Session.Builds.GetValueOrDefault(peerId);
+        ImGui.SetTooltip($"与你的插件版本不一致，开始前所有成员需保持版本一致。\n你的版本：{PluginBuildInfo.Version} ({PluginBuildInfo.ShortChecksum})\n对方版本：{theirs?.Version ?? "?"} ({theirs?.ShortChecksum ?? "?"})");
     }
 
     // SmallButton sized to the widest seat action, so the column lines up.
     private static bool SeatButton(string label)
     {
-        var width = ImGui.CalcTextSize("Release").X + ImGui.GetStyle().FramePadding.X * 2;
-        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(ImGui.GetStyle().FramePadding.X, 0f));
+        var padX = ImGui.GetStyle().FramePadding.X;
+        var width = MathF.Max(ImGui.CalcTextSize("离座").X, ImGui.CalcTextSize("入座").X) + padX * 2;
+        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(padX, 0f));
         var clicked = ImGui.Button(label, new Vector2(width, 0f));
         ImGui.PopStyleVar();
         return clicked;
@@ -217,7 +202,7 @@ internal sealed unsafe class PartyPanelWindow : Window
         if (!ImGui.BeginPopup("##peermenu")) return;
         ImGui.TextDisabled(mp.Session.NameOf(peerId));
         ImGui.BeginDisabled(mp.Session.Started);
-        if (ImGui.BeginMenu("Move to seat"))
+        if (ImGui.BeginMenu("移至座位"))
         {
             for (var i = 0; i < 8; i++)
             {
@@ -228,94 +213,48 @@ internal sealed unsafe class PartyPanelWindow : Window
             }
             ImGui.EndMenu();
         }
-        if (seat != null && ImGui.MenuItem("Unseat")) mp.UnassignRole(peerId);
+        if (seat != null && ImGui.MenuItem("移出座位")) mp.UnassignRole(peerId);
         ImGui.EndDisabled();
-        ImGui.Separator();
-        if (ImGui.MenuItem("Kick...")) Confirm(peerId, ban: false);
-        if (ImGui.MenuItem("Ban...")) Confirm(peerId, ban: true);
-        ImGui.EndPopup();
-    }
-
-    private void Confirm(Guid peerId, bool ban)
-    {
-        pendingConfirm = (peerId, ban);
-        openConfirm = true;
-    }
-
-    private void DrawConfirmPopup()
-    {
-        if (openConfirm)
-        {
-            ImGui.OpenPopup(ConfirmPopupId);
-            openConfirm = false;
-        }
-        if (!ImGui.BeginPopup(ConfirmPopupId)) return;
-        if (pendingConfirm is not { } confirm)
-        {
-            ImGui.CloseCurrentPopup();
-            ImGui.EndPopup();
-            return;
-        }
-        var who = mp.Session.NameOf(confirm.Peer);
-        ImGui.TextUnformatted(confirm.Ban ? $"Ban {who}?" : $"Kick {who}?");
-        ImGui.TextDisabled(confirm.Ban
-            ? "They stay out of this session until you unban them."
-            : "They can come back with the session code. Mid-fight it ends the run.");
-        MainWindow.PushSemanticColors(MainWindow.StopColor);
-        if (ImGui.Button(confirm.Ban ? "Ban them" : "Kick them"))
-        {
-            if (confirm.Ban) mp.BanPeer(confirm.Peer);
-            else mp.KickPeer(confirm.Peer);
-            pendingConfirm = null;
-            ImGui.CloseCurrentPopup();
-        }
-        MainWindow.PopSemanticColors();
-        ImGui.SameLine();
-        if (ImGui.Button("Cancel"))
-        {
-            pendingConfirm = null;
-            ImGui.CloseCurrentPopup();
-        }
         ImGui.EndPopup();
     }
 
     // Time since last broadcast, not latency, so no "fair" band.
-    private static void DrawHostStatusDot(bool stale, float secondsSince)
+    internal static void DrawHostStatusDot(bool stale, float secondsSince)
     {
         ImGui.TextColored(stale ? BadColor : GoodColor, "●");
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip(stale
-                ? $"No message from the host in {secondsSince:F0}s -- likely disconnected."
-                : $"Host -- last message {secondsSince:F0}s ago.");
+                ? $"已与房主断开连接（{secondsSince:F0} 秒前收到消息）。"
+                : $"房主 — {secondsSince:F0} 秒前收到消息。");
     }
 
     // Grey for "no number yet", so the dot never reads as a suspicious 0ms.
-    private static void DrawStatusDot(PeerStatusEntry? status, bool stale)
+    internal static void DrawStatusDot(PeerStatusEntry? status, bool stale)
     {
         Vector4 color;
         string tooltip;
         if (stale)
         {
             color = BadColor;
-            tooltip = "No message received in a while -- likely disconnected.";
+            tooltip = "长时间未收到消息，可能已断线。";
         }
         else if (status is not { } s)
         {
             color = MutedColor;
-            tooltip = "Connected -- waiting for a status update...";
+            tooltip = "已连接 — 等待状态同步...";
         }
         else if (s.LatencyMs is not { } ms)
         {
             color = MutedColor;
-            tooltip = "Connected -- measuring ping...";
+            tooltip = "已连接 — 正在测速...";
         }
         else
         {
             color = ms < 100f ? GoodColor : ms <= 300f ? new Vector4(0.95f, 0.85f, 0.3f, 1f) : BadColor;
-            tooltip = $"Ping: {ms:F0}ms ({(ms < 100f ? "good" : ms <= 300f ? "fair" : "poor")})";
+            tooltip = $"延迟：{ms:F0}ms（{(ms < 100f ? "良好" : ms <= 300f ? "一般" : "较差")}）";
         }
         if (status is { } shown)
-            tooltip += $"\nLast message: {shown.SecondsSinceLastSeen:F0}s ago";
+            tooltip += $"\n最近消息：{shown.SecondsSinceLastSeen:F0} 秒前";
 
         ImGui.TextColored(color, "●");
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(tooltip);

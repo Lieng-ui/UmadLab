@@ -20,14 +20,15 @@ public sealed class UmadP2FullScenario : IScenario
     public string Name => "Full";
     public IPhase Phase => UmadZone.P2;
     public float BgmSecondsAtStart => 0f;
-    public float BgmStartDelaySeconds => state?.CountdownSeconds ?? 0f;
+    public float BgmStartDelaySeconds => activeCountdown;
     public bool SupportsSolo => true;
-    public bool SupportsMultiplayer => false;
+    public bool SupportsMultiplayer => true;
     public IReadOnlyList<IScenarioAi> AiStrats => [new UmadP2FullAi()];
     public object SettingsOverrides => settingsWindow.Overrides;
 
     public const float ForsakenOffset = 18.0f;
     public static bool SuppressNextCountdown;
+    private float activeCountdown;
 
     private static readonly (uint State, uint Bitmask) EObjAnimAppear = (0x0001, 0x0002);
     private static readonly (uint State, uint Bitmask) EObjAnimFall = (0x0010, 0x0020);
@@ -55,6 +56,9 @@ public sealed class UmadP2FullScenario : IScenario
 
     public void RunInstanceEvents(SimWorld instanceWorld)
     {
+        if (Plugin.Game.Mode == SessionMode.Peer)
+            activeCountdown = Math.Clamp(settingsWindow.Overrides.CountdownSeconds, 0f, 15f);
+        ScheduleCountdownLogs(instanceWorld, activeCountdown);
     }
 
     private void At(float fightTime, Action action)
@@ -69,15 +73,14 @@ public sealed class UmadP2FullScenario : IScenario
         party = world.Party;
         var suppressCd = SuppressNextCountdown;
         SuppressNextCountdown = false;
-        state = new UmadP2FullState(world.Rng, party, settingsWindow.Overrides, suppressCd ? 0f : settingsWindow.Overrides.CountdownSeconds);
+        state = new UmadP2FullState(world.Rng, party, settingsWindow.Overrides, suppressCd ? 0f : Math.Clamp(settingsWindow.Overrides.CountdownSeconds, 0f, 15f));
+        activeCountdown = state.CountdownSeconds;
         LastState = state;
         kefkaHuman = null;
         endAttackTargets = [];
         towerRound = 0;
         trinePropsPlaced = 0;
         ClearTrineProps();
-
-        ScheduleCountdownLogs();
 
         if (selectedAi is { } idx && idx >= 0 && idx < AiStrats.Count)
             ((IScenarioAi<UmadP2FullState>)AiStrats[idx]).Run(state, world);
@@ -98,16 +101,15 @@ public sealed class UmadP2FullScenario : IScenario
         ResolveForsakenSoakers(resolved);
     }
 
-    private void ScheduleCountdownLogs()
+    private static void ScheduleCountdownLogs(SimWorld targetWorld, float countdownSeconds)
     {
-        var cd = state.CountdownSeconds;
-        if (cd <= 0f) return;
-        for (var sec = (int)cd; sec >= 1; sec--)
+        if (countdownSeconds <= 0f) return;
+        for (var sec = (int)countdownSeconds; sec >= 1; sec--)
         {
             var remaining = sec;
-            world.Events.Add(cd - sec, () => Plugin.ChatGui?.Print($"距离战斗开始还有 {remaining} 秒..."));
+            targetWorld.Events.Add(countdownSeconds - sec, () => Plugin.ChatGui?.Print($"[绝妖星 P2] 开怪倒数：{remaining}s"));
         }
-        world.Events.Add(cd, () => Plugin.ChatGui?.Print("战斗开始！"));
+        targetWorld.Events.Add(countdownSeconds, () => Plugin.ChatGui?.Print("[绝妖星 P2] 战斗开始！"));
     }
 
     private void SpawnActors()
@@ -249,7 +251,7 @@ public sealed class UmadP2FullScenario : IScenario
             endAttackTargets = party.Find.ClosestN(kefka.Position, 4);
             if (endAttackTargets.Count > 0) kefka.Cast(end.KefkaHit, endAttackTargets[0]);
         });
-        AtForsaken(forsakenStart + 12.5f, () => kefka?.Face(party.Player));
+        AtForsaken(forsakenStart + 12.5f, () => kefka?.Face(ResolveLivingFacingTarget(kefka)));
         AtForsaken(forsakenStart + 12.9f, () => kefka?.Cast(end.AllThingsEnding));
         AtForsaken(forsakenStart + 21.0f, () => kefka?.Face(party.Get(PartyRole.OffTank)));
     }
@@ -262,9 +264,15 @@ public sealed class UmadP2FullScenario : IScenario
         {
             if (endAttackTargets.Count > index + 1) clone?.Cast(end.CloneHit, endAttackTargets[index + 1]);
         });
-        AtForsaken(forsakenStart + 5.7f, () => clone?.Face(party.Player));
+        AtForsaken(forsakenStart + 5.7f, () => clone?.Face(ResolveLivingFacingTarget(clone)));
         AtForsaken(forsakenStart + 6.1f, () => clone?.Cast(end.AllThingsEnding));
         AtForsaken(forsakenStart + 14.1f, () => clone?.PlayActionTimeline(ActionTimelineId.WarpStart));
+    }
+
+    private SimCharacter? ResolveLivingFacingTarget(SimCharacter? from)
+    {
+        if (party.Player is { } player && player.IsAlive()) return player;
+        return from is not null ? party.Find.Closest(from.Position) : party.Find.Closest(Vector3.Zero);
     }
 
     private void ResolveForsakenSoakers(ActionResolved resolved)

@@ -30,6 +30,10 @@ public class RelayWireTests
         Assert.That(RelayWire.Validate(Bytes($$"""{"t":"hello","X":{"PeerId":"{{victim}}"},"PeerId":"{{id}}"}"""), false, id), Is.EqualTo("hello"), "nested identity field ignored");
         Rejects(() => RelayWire.Validate(Bytes("{\"t\":\"pose\",\"X\":0}"), false, id), "peer message without an identity");
         Rejects(() => RelayWire.Validate(Bytes("{\"t\":\"snapshot\",\"Enemies\":[]}"), false, id), "peer host-only message");
+
+        var peerTarget = Bytes($$"""{"t":"peerTarget","PeerId":"{{id}}","Target":0,"WeaponDrawn":true}""");
+        Assert.That(RelayWire.Validate(peerTarget, false, id), Is.EqualTo("peerTarget"), "valid peerTarget message");
+        Rejects(() => RelayWire.Validate(peerTarget, false, victim), "forged peerTarget identity");
     }
 
     [Test]

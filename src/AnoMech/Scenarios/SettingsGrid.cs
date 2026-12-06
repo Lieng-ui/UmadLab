@@ -41,7 +41,7 @@ internal static class SettingsGrid
     public static void FightOnlyNote()
     {
         if (!PerRole.SeatsActive) return;
-        Section("Fight", "Every setting in this scenario is one roll the whole sim shares.");
+        Section("全局机制", "该场景中的所有设置均为全队共享的统一机制。");
     }
 
     // Who the per-player rows below are editing. Every seat keeps its own values, so this only
@@ -52,14 +52,14 @@ internal static class SettingsGrid
     {
         var mp = Plugin.Multiplayer;
         if (!PerRole.SeatsActive || mp == null) return current;
-        Row("Editing:");
+        Row("编辑位置:");
         var labels = new string[8];
         for (var i = 0; i < 8; i++)
         {
             var role = (PartyRole)i;
             var seat = mp.Session.ClaimedBy.TryGetValue(role, out var peerId)
-                ? peerId == mp.MyPeerId ? "you" : mp.Session.NameOf(peerId)
-                : "bot";
+                ? peerId == mp.MyPeerId ? "我" : mp.Session.NameOf(peerId)
+                : "AI";
             labels[i] = $"{RoleLabel(role)} — {seat}";
         }
         var idx = (int)current;
@@ -67,7 +67,7 @@ internal static class SettingsGrid
         if (ImGui.Combo(id, ref idx, labels, labels.Length) && idx is >= 0 and < 8)
             current = (PartyRole)idx;
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Which seat the rows below are for. Each seat keeps its own settings; everyone left on Random gets the fight's usual roll.");
+            ImGui.SetTooltip("选择下方机制设置对应的职能座位。每个位置保留独立配置，留为“随机”则由战斗默认分配。");
         return current;
     }
 
@@ -86,7 +86,7 @@ internal static class SettingsGrid
     {
         if (!conflicts.Any) return;
         foreach (var problem in conflicts.Problems)
-            ImGui.TextColored(new Vector4(1f, 0.45f, 0.35f, 1f), $"Can't happen: {problem}");
+            ImGui.TextColored(new Vector4(1f, 0.45f, 0.35f, 1f), $"设置冲突: {problem}");
     }
 
     // Begin a new option row: writes the label in column 0 and leaves the cursor

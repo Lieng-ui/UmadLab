@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using AnoMech.Core;
 using AnoMech.Core.Game;
 using AnoMech.Core.Game.Party;
+using AnoMech.Core.Native.Implementations;
 using AnoMech.Core.Native.Interfaces;
 using AnoMech.Core.SimObjects;
 
@@ -41,15 +42,24 @@ public sealed partial class MultiplayerManager
     private Task? pendingSelfPoseSend;
     private SelfPoseMessage? lastSelfPose;
     private long lastSelfPoseMs;
+    private bool peerActedSinceLastPose;
 
     private void SendSelfPose()
     {
-        if (pendingSelfPoseSend is not (null or { IsCompleted: true })) return;
         var player = Plugin.Game.World.Party.Player;
         if (player == null) return;
+        if (lastSelfPose == null) peerActedSinceLastPose = false;
+        if (player.IsActing) peerActedSinceLastPose = true;
+        if (pendingSelfPoseSend is not (null or { IsCompleted: true })) return;
+        var acting = player.IsActing || peerActedSinceLastPose;
         var pose = new SelfPoseMessage(MyPeerId, player.Position.X, player.Position.Y, player.Position.Z, player.Rotation,
-            ownVelocity.X, ownVelocity.Z, Natives.PlayerInput.IsJumping);
-        if (pose == lastSelfPose && NowMs - lastSelfPoseMs < PoseRefreshMs) return;
+            ownVelocity.X, ownVelocity.Z, Natives.PlayerInput.IsJumping, acting);
+        if (pose == lastSelfPose && NowMs - lastSelfPoseMs < PoseRefreshMs)
+        {
+            peerActedSinceLastPose = false;
+            return;
+        }
+        peerActedSinceLastPose = false;
         lastSelfPose = pose;
         lastSelfPoseMs = NowMs;
         pendingSelfPoseSend = Send(pose);
@@ -83,7 +93,7 @@ public sealed partial class MultiplayerManager
         }
         if (!NetGuard.TryPosition(msg.X, msg.Y, msg.Z, out var pose)) return;
         if (Plugin.Game.World.Party.Get(role) is SimNetworkPuppet puppet)
-            puppet.ApplyNetworkPose(pose, NetGuard.Rotation(msg.Rotation), NetGuard.Velocity(msg.VX, msg.VZ), msg.Jumping);
+            puppet.ApplyNetworkPose(pose, NetGuard.Rotation(msg.Rotation), NetGuard.Velocity(msg.VX, msg.VZ), msg.Jumping, msg.Acting);
         else
             DiagnosticLog.Debug($"[Multiplayer] SelfPose from {Session.NameOf(msg.PeerId)} ({role}) but that slot isn't a SimNetworkPuppet -- dropping.");
     }
@@ -142,6 +152,13 @@ public sealed partial class MultiplayerManager
         }
         Plugin.Game.ZoneIn(zone, SessionMode.Peer, refusal =>
         {
+            if (!running)
+            {
+                peerEntryQueued = false;
+                endAfterPeerEntry = null;
+                LeavePeerStay();
+                return;
+            }
             if (refusal != null) OnPeerStageSet(refusal);
             else if (peerRunParams is { } p) Plugin.Game.PrepareRun(p, OnPeerStageSet);
         });
@@ -157,7 +174,7 @@ public sealed partial class MultiplayerManager
             // Ended while the entry was queued: what the end would have done had it come after.
             if (refusal != null) return;
             if (end == false) Plugin.Game.Reset();
-            else if (Plugin.Game.World.Map.IsInInstance) LeavePeerStay();
+            else if (Plugin.Game.World.Map.IsInInstance || ZoneControl.Current?.IsActive == true) LeavePeerStay();
             return;
         }
         if (refusal != null)
@@ -186,6 +203,8 @@ public sealed partial class MultiplayerManager
         peerRunStarted = true;
         peerRunStartPending = true;
         var receivedAt = Time.GetTimestamp();
+        if (Session.ChainMode)
+            AnoMech.Scenarios.Umad.FullEncounter.UmadEncounterChain.SetSuppressNextCountdown(p.Scenario, false);
         if (peerNatives != null) peerNatives.HostOwnsArena = true;
         Plugin.Game.StartScenario(p, refusal => OnPeerStartResolved(refusal, clock, receivedAt));
     }
@@ -206,6 +225,7 @@ public sealed partial class MultiplayerManager
         eventClockSynced = false;
         pingClock = null;
         DiagnosticLog.Info("[Multiplayer] Peer's run is up -- applying the host's packets and sending SelfPose.");
+        ResetVisualSyncState();
         lastSelfPose = null;
         peerNatives?.TagSeats(Plugin.Game.World.Party, RemoteSeats());
         TagBotSeats();
@@ -236,7 +256,8 @@ public sealed partial class MultiplayerManager
         peerNatives = null;
         peerEnteredInstance = false;
         peerRunStarted = false;
-        if (Plugin.Game.World.Map.IsInInstance) Plugin.Game.Leave();
+        if (Plugin.Game.World.Map.IsInInstance || ZoneControl.Current?.IsActive == true)
+            Plugin.Game.Leave();
     }
 
     // The players' seats as the host has them; a bot's seat moves with its packets instead.
@@ -323,6 +344,8 @@ public sealed partial class MultiplayerManager
         if (NetGuard.Clean(msg.Reason) is { Length: > 0 } reason) AnnounceRunEnded(reason);
         running = false;
         peerRunStarted = false;
+        ResetChainRunState();
+        ResetVisualSyncState();
         StopDebugBotReplay();
         replay?.Clear();
         // Leave() assumes a zone was entered: an end that beats our queued entry is acted on by

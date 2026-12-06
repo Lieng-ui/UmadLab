@@ -93,6 +93,12 @@ internal sealed class RelayRooms(RelayOptions options)
         }
         var room = new Room { HostPeerId = host.PeerId };
         room.Peers.Add(host);
+        if (options.FixedSessionCode is { Length: > 0 } fixedCode)
+        {
+            sessions[fixedCode] = room;
+            sessionCode = fixedCode;
+            return true;
+        }
         string code;
         do { code = RelayWire.NewCode(options.GroupNumber); } while (!sessions.TryAdd(code, room));
         sessionCode = code;

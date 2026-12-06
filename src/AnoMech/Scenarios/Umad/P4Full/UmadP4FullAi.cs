@@ -90,7 +90,7 @@ public sealed class UmadP4FullAi : IScenarioAi<UmadP4FullState>
         world.Events.Add(AtKs(resolveTime - 0.6f), () =>
         {
             var member = world.Party.Get(role);
-            if (member == null || !member.IsAlive()) return;
+            if (member == null || !member.IsAlive() || !world.Party.IsBotDriven(member)) return;
             var toDestination = (member.MoveDestination ?? member.Position) - member.Position;
             var step = toDestination.Length() > 0.05f ? Vector3.Normalize(toDestination) : Vector3.UnitX;
             member.MoveTo(member.Position + step * 0.3f, speed: 0.4f);
@@ -159,7 +159,7 @@ public sealed class UmadP4FullAi : IScenarioAi<UmadP4FullState>
         {
             var m = world.Party.Get(i);
             if (m is null || !m.IsAlive()) continue;
-            if (m is SimPlayer && !DebugBotControl.Enabled) continue;
+            if (!world.Party.IsBotDriven(m)) continue;
             var role = (PartyRole)i;
             if (role == wave[0] && g4 is not null)
                 m.Face(isTrue ? m.Position - (g4.Position - m.Position) : g4.Position);
@@ -208,7 +208,7 @@ public sealed class UmadP4FullAi : IScenarioAi<UmadP4FullState>
         {
             var m = world.Party.Get(i);
             if (m is null || !m.IsAlive()) continue;
-            if (m is SimPlayer && !DebugBotControl.Enabled) continue;
+            if (!world.Party.IsBotDriven(m)) continue;
             var role = (PartyRole)i;
             if (role == wave[0] && g4 is not null)
                 m.Face(isTrue ? m.Position - (g4.Position - m.Position) : g4.Position);

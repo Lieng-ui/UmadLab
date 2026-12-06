@@ -24,7 +24,7 @@ public sealed class UmadP4FullScenario : IScenario
     public float BgmSecondsAtStart => 0f;
     public float BgmStartDelaySeconds => cd;
     public bool SupportsSolo => true;
-    public bool SupportsMultiplayer => false;
+    public bool SupportsMultiplayer => true;
 
     private readonly UmadP4FullSettingsWindow settingsWindow = new();
     public void DrawSettings() => settingsWindow.Draw();
@@ -47,10 +47,21 @@ public sealed class UmadP4FullScenario : IScenario
         (TimelineId.NeoExdeathShow, "mon_sp/m0418/show/mon_sp001"),
     ];
 
+    private static readonly (ushort Id, string Key)[] ThunderFireTimelines =
+    [
+        (6090, "mon_sp/gimmick/z3oa_boss_gimmick03"),
+        (7530, "mon_sp/gimmick/n4g1_boss_gimmick06"),
+        (5823, "mon_sp/gimmick/e3d3_boss_gimmick01"),
+    ];
+
     public void RunInstanceEvents(SimWorld instanceWorld)
     {
         Natives.TimelinePreload.Preload(NeoExdeathTimelines, "UmadP4Full");
+        Natives.TimelinePreload.Preload(ThunderFireTimelines, "UmadP4Full");
         instanceWorld.Party.LimitBreak.Set(3f);
+        if (Plugin.Game.Mode == SessionMode.Peer)
+            cd = Math.Clamp(settingsWindow.Overrides.CountdownSeconds, 0f, 15f);
+        ScheduleCountdown(instanceWorld, cd);
     }
 
     private void AtCombat(float t, Action action) => world.Events.Add(cd + t, action);
@@ -70,7 +81,6 @@ public sealed class UmadP4FullScenario : IScenario
         if (selectedAi is { } idx && idx < AiStrats.Count)
             ((IScenarioAi<UmadP4FullState>)AiStrats[idx]).Run(state, world);
 
-        ScheduleCountdown();
         ScheduleKefka();
         ScheduleNeoExdeath();
         ScheduleChaos();
@@ -85,16 +95,16 @@ public sealed class UmadP4FullScenario : IScenario
         ScheduleAccelerationBomb();
     }
 
-    private void ScheduleCountdown()
+    private static void ScheduleCountdown(SimWorld targetWorld, float countdownSeconds)
     {
-        if (cd <= 0f) return;
-        var secs = (int)MathF.Ceiling(cd);
+        if (countdownSeconds <= 0f) return;
+        var secs = (int)MathF.Ceiling(countdownSeconds);
         for (var s = secs; s >= 1; s--)
         {
             var remaining = s;
-            world.Events.Add(MathF.Max(0f, cd - s), () => Plugin.ChatGui?.Print($"开怪倒数 {remaining} 秒..."));
+            targetWorld.Events.Add(MathF.Max(0f, countdownSeconds - s), () => Plugin.ChatGui?.Print($"[绝妖星 P4] 开怪倒数：{remaining}s"));
         }
-        world.Events.Add(cd, () => Plugin.ChatGui?.Print("战斗开始！"));
+        targetWorld.Events.Add(countdownSeconds, () => Plugin.ChatGui?.Print("[绝妖星 P4] 战斗开始！"));
     }
 
     private void ScheduleKefka()
@@ -403,27 +413,30 @@ public sealed class UmadP4FullScenario : IScenario
 
     private bool IsDaohuoTableMode => state.CheatSheetMode == P4CheatSheetMode.DaohuoTableMacro;
 
+    private bool ShouldPrintCheatSheetFor(PartyRole role)
+        => role == party.PlayerRole || (party.Get(role) is { } member && !party.IsBotDriven(member));
+
     private void PrintDaohuoWave(int waveNumber, bool isTrue, bool isShortBuff)
     {
         if (!state.EnableCheatSheet) return;
         if (waveNumber == 1)
         {
-            Plugin.ChatGui?.Print("紫同黄异");
-            Plugin.ChatGui?.Print("动前静后");
-            Plugin.ChatGui?.Print("━━━━━-1━━-2━━-3━━4━━-5━━6━━");
-            Plugin.ChatGui?.Print(isTrue
+            world.PrintRoleChat(null, "紫同黄异");
+            world.PrintRoleChat(null, "动前静后");
+            world.PrintRoleChat(null, "━━━━━-1━━-2━━-3━━4━━-5━━6━━");
+            world.PrintRoleChat(null, isTrue
                 ? "第一轮真 | 眼静 | 背对 | 　　 | 闲静 | 　　 |"
                 : "第一轮假 | 眼动 | 面对 | 　　 | 闲动 | 　　 |");
         }
         else
         {
-            Plugin.ChatGui?.Print(isTrue
+            world.PrintRoleChat(null, isTrue
                 ? "第二轮真 | 闲静 | 　　 | 　　 | 眼静 | 背对 |"
                 : "第二轮假 | 闲动 | 　　 | 　　 | 眼动 | 面对 |");
         }
 
         var elemOut = isTrue ? "雷出" : "水出";
-        Plugin.ChatGui?.Print(isShortBuff
+        world.PrintRoleChat(null, isShortBuff
             ? $"　　　　 | {elemOut} | 　　 | 　　 | 　　 | 　　 |"
             : $"　　　　 | 　　 | 　　 | 　　 | {elemOut} | 　　 |");
     }
@@ -433,13 +446,13 @@ public sealed class UmadP4FullScenario : IScenario
         if (!state.EnableCheatSheet) return;
         if (mystery.Cast == ChaosCast.Inferno)
         {
-            Plugin.ChatGui?.Print(mystery.IsTrue
+            world.PrintRoleChat(null, mystery.IsTrue
                 ? "　　　　 | 　　 | 　　 | 钢铁 | 　　 | 　　 |"
                 : "　　　　 | 　　 | 　　 | 月环 | 　　 | 　　 |");
         }
         else
         {
-            Plugin.ChatGui?.Print(mystery.IsTrue
+            world.PrintRoleChat(null, mystery.IsTrue
                 ? "　　　　 | 　　 | 　　 | 　　 | 　　 | 　　 | 内"
                 : "　　　　 | 　　 | 　　 | 　　 | 　　 | 　　 | 外");
         }
@@ -449,7 +462,7 @@ public sealed class UmadP4FullScenario : IScenario
     {
         if (!state.EnableCheatSheet || !IsDaohuoTableMode) return;
         var isTrue = ks.Mystery[3].Lightning == KefkaCast.LightningReal;
-        Plugin.ChatGui?.Print(isTrue
+        world.PrintRoleChat(null, isTrue
             ? "━━━━ | 真真 | 假真 | 真假 | 假假 | ━━"
             : "━━━━ | 假真 | 真真 | 假假 | 真假 | ━━");
     }
@@ -458,7 +471,7 @@ public sealed class UmadP4FullScenario : IScenario
     {
         if (!state.EnableCheatSheet || !IsDaohuoTableMode) return;
         var isTrue = ks.Mystery[3].Blizzard == KefkaCast.BlizzardReal;
-        Plugin.ChatGui?.Print(isTrue
+        world.PrintRoleChat(null, isTrue
             ? "━━━━ | 不吃 | 吃雷 | 吃冰 | 都吃 | ━━"
             : "━━━━ | 吃冰 | 都吃 | 不吃 | 吃雷 | ━━");
     }
@@ -466,25 +479,28 @@ public sealed class UmadP4FullScenario : IScenario
     private void PrintWaveElemCheatSheet(string tag, RoleList wave, bool isTrue, float[] durations, bool compact = false)
     {
         if (!state.EnableCheatSheet) return;
-        var idx = Array.IndexOf(wave.List, party.PlayerRole);
-        if (idx < 0) return;
-        var slot = idx % 4;
-        var isSupport = !party.PlayerRole.IsDps();
-        var stackPos = isSupport ? "北A" : "南C";
-        var soloPos = isSupport ? "东B" : "西D";
         var tf = isTrue ? "真" : "假";
         var gazeHint = $"{tf}石化({(isTrue ? "人后背对" : "人前面对")})";
-        var elem = slot switch { 0 or 1 => "炸弹", 2 => "雷", _ => "水" };
-        var msg = compact
-            ? $"[{tag}·{tf}{elem}·石化({(isTrue ? "人后背对" : "人前面对")})]"
-            : slot switch
+        for (var idx = 0; idx < wave.List.Length; idx++)
         {
-            0 => $"[{tag}·{tf}炸弹+{gazeHint}(点你) - {durations[0]:0}s{(isTrue ? "停手" : "移动")}]",
-            1 => $"[{tag}·{tf}炸弹 - {durations[1]:0}s{(isTrue ? "停手不动" : "必须移动")} | {gazeHint}]",
-            2 => $"[{tag}·{tf}雷 - {durations[2]:0}s{(isTrue ? $"单吃({soloPos})" : $"3人分摊({stackPos})")} | {gazeHint}]",
-            _ => $"[{tag}·{tf}水 - {durations[3]:0}s{(isTrue ? $"3人分摊({stackPos})" : $"单吃({soloPos})")} | {gazeHint}]",
-        };
-        Plugin.ChatGui?.Print(msg);
+            var role = wave.List[idx];
+            if (!ShouldPrintCheatSheetFor(role)) continue;
+            var slot = idx % 4;
+            var isSupport = !role.IsDps();
+            var stackPos = isSupport ? "北A" : "南C";
+            var soloPos = isSupport ? "东B" : "西D";
+            var elem = slot switch { 0 or 1 => "炸弹", 2 => "雷", _ => "水" };
+            var msg = compact
+                ? $"[{tag}·{tf}{elem}·石化({(isTrue ? "人后背对" : "人前面对")})]"
+                : slot switch
+            {
+                0 => $"[{tag}·{tf}炸弹+{gazeHint}(点你) - {durations[0]:0}s{(isTrue ? "停手" : "移动")}]",
+                1 => $"[{tag}·{tf}炸弹 - {durations[1]:0}s{(isTrue ? "停手不动" : "必须移动")} | {gazeHint}]",
+                2 => $"[{tag}·{tf}雷 - {durations[2]:0}s{(isTrue ? $"单吃({soloPos})" : $"3人分摊({stackPos})")} | {gazeHint}]",
+                _ => $"[{tag}·{tf}水 - {durations[3]:0}s{(isTrue ? $"3人分摊({stackPos})" : $"单吃({soloPos})")} | {gazeHint}]",
+            };
+            world.PrintRoleChat(role, msg);
+        }
     }
 
     private void PrintChaosCheatSheet(ChaosMystery mystery)
@@ -493,58 +509,62 @@ public sealed class UmadP4FullScenario : IScenario
         var tf = mystery.IsTrue ? "真" : "假";
         var elem = mystery.Cast == ChaosCast.Inferno ? "火" : "水";
         var effect = mystery.SolutionIsChariot ? "钢铁" : "月环";
-        Plugin.ChatGui?.Print($"[{tf}{elem} - {effect}]");
+        world.PrintRoleChat(null, $"[{tf}{elem} - {effect}]");
     }
 
     private void PrintWave3CheatSheet()
     {
         if (!state.EnableCheatSheet || IsDaohuoTableMode) return;
-        var idx = Array.IndexOf(ks.Wave3.List, party.PlayerRole);
-        if (idx < 0) return;
-        var goLeftFacingBoss = (idx % 2 == 0) ^ ks.Wounds[idx] ^ (ks.Antilights[0].Antilight == Antilight.White);
-        Plugin.ChatGui?.Print(goLeftFacingBoss ? "[大十字3 - 面对场外去左]" : "[大十字3 - 面对场外去右]");
+        for (var idx = 0; idx < ks.Wave3.List.Length; idx++)
+        {
+            var role = ks.Wave3.List[idx];
+            if (!ShouldPrintCheatSheetFor(role)) continue;
+            var goLeftFacingBoss = (idx % 2 == 0) ^ ks.Wounds[idx] ^ (ks.Antilights[0].Antilight == Antilight.White);
+            world.PrintRoleChat(role, goLeftFacingBoss ? "[大十字3 - 面对场外去左]" : "[大十字3 - 面对场外去右]");
+        }
     }
 
     private void PrintRoundCheatSheet(int round)
     {
         if (!state.EnableCheatSheet || IsDaohuoTableMode) return;
-        var role = party.PlayerRole;
-        var w1 = Array.IndexOf(ks.Wave1.List, role) % 4;
-        var w2 = Array.IndexOf(ks.Wave2.List, role) % 4;
-
         var elemIndex = round - 1;
-        var elemSlot = Array.IndexOf(ks.ElemRoles[elemIndex].List, role) % 4;
         var elemTrue = ks.ElemTrue[elemIndex];
-        var elemText = elemSlot switch
-        {
-            2 => elemTrue ? "分散" : "分摊",
-            3 => elemTrue ? "分摊" : "分散",
-            _ => "分摊",
-        };
-
-        string bombText;
-        if (round == 1)
-        {
-            if (w2 == 1) bombText = ks.Wave2True ? "静" : "动";
-            else if (w2 != 0 && w1 == 0) bombText = ks.Wave1True ? "静" : "动";
-            else bombText = "无动静";
-        }
-        else
-        {
-            if (w2 == 0) bombText = ks.Wave2True ? "静" : "动";
-            else if (w2 != 1 && w1 == 1) bombText = ks.Wave1True ? "静" : "动";
-            else bombText = "无动静";
-        }
-
         var gazeTrue = round == 1 ? ks.Wave1True : ks.Wave2True;
-        var selfGaze = round == 1 ? w1 == 0 : w2 == 0;
-        var gazeText = (gazeTrue ? "背对石化" : "面对石化") + (selfGaze ? "(点你)" : "");
-
         var chaosMystery = round == 1 ? ks.InfernoMystery : ks.TsunamiMystery;
         var shapeText = chaosMystery.SolutionIsChariot ? "钢铁" : "月环";
-
         var tag = round == 1 ? "P4第一轮" : "P4第二轮";
-        Plugin.ChatGui?.Print($"[{tag}] {elemText}+{bombText} -> {gazeText} -> {shapeText}");
+
+        foreach (var role in Enum.GetValues<PartyRole>())
+        {
+            if (!ShouldPrintCheatSheetFor(role)) continue;
+            var w1 = Array.IndexOf(ks.Wave1.List, role) % 4;
+            var w2 = Array.IndexOf(ks.Wave2.List, role) % 4;
+            var elemSlot = Array.IndexOf(ks.ElemRoles[elemIndex].List, role) % 4;
+            var elemText = elemSlot switch
+            {
+                2 => elemTrue ? "分散" : "分摊",
+                3 => elemTrue ? "分摊" : "分散",
+                _ => "分摊",
+            };
+
+            string bombText;
+            if (round == 1)
+            {
+                if (w2 == 1) bombText = ks.Wave2True ? "静" : "动";
+                else if (w2 != 0 && w1 == 0) bombText = ks.Wave1True ? "静" : "动";
+                else bombText = "无动静";
+            }
+            else
+            {
+                if (w2 == 0) bombText = ks.Wave2True ? "静" : "动";
+                else if (w2 != 1 && w1 == 1) bombText = ks.Wave1True ? "静" : "动";
+                else bombText = "无动静";
+            }
+
+            var selfGaze = round == 1 ? w1 == 0 : w2 == 0;
+            var gazeText = (gazeTrue ? "背对石化" : "面对石化") + (selfGaze ? "(点你)" : "");
+            world.PrintRoleChat(role, $"[{tag}] {elemText}+{bombText} -> {gazeText} -> {shapeText}");
+        }
     }
 
     private void PrintManaReleaseCheatSheet()
@@ -560,26 +580,40 @@ public sealed class UmadP4FullScenario : IScenario
             (false, true) => "仅直条",
             _ => "空白区(扇形/直条都躲)",
         };
-        Plugin.ChatGui?.Print($"[魔法放出] 安全区：{safeZone}");
+        world.PrintRoleChat(null, $"[魔法放出] 安全区：{safeZone}");
     }
 
     private void ScheduleAccelerationBomb()
     {
-        var w1 = Array.IndexOf(ks.Wave1.List, party.PlayerRole) % 4;
-        var w2 = Array.IndexOf(ks.Wave2.List, party.PlayerRole) % 4;
+        foreach (var role in Enum.GetValues<PartyRole>())
+        {
+            var w1 = Array.IndexOf(ks.Wave1.List, role) % 4;
+            var w2 = Array.IndexOf(ks.Wave2.List, role) % 4;
+            (float ResolveAt, bool Real)? bomb = w2 == 0 ? (96.28f, ks.Wave2True)
+                : w2 == 1 ? (71.28f, ks.Wave2True)
+                : w1 == 0 ? (71.36f, ks.Wave1True)
+                : w1 == 1 ? (96.36f, ks.Wave1True)
+                : null;
+            if (bomb is not { } spec) continue;
 
-        if (w2 == 0) AtKs(96.28f, () => ResolveAccelerationBomb(ks.Wave2True));
-        else if (w2 == 1) AtKs(71.28f, () => ResolveAccelerationBomb(ks.Wave2True));
-        else if (w1 == 0) AtKs(71.36f, () => ResolveAccelerationBomb(ks.Wave1True));
-        else if (w1 == 1) AtKs(96.36f, () => ResolveAccelerationBomb(ks.Wave1True));
+            var targetRole = role;
+            AtKs(spec.ResolveAt, () => ResolveAccelerationBomb(targetRole, spec.Real));
+        }
     }
 
-    private void ResolveAccelerationBomb(bool real)
+    private void ResolveAccelerationBomb(PartyRole role, bool real)
     {
-        var player = party.Player;
-        if (player == null || !player.IsAlive()) return;
-        if (real ? player.IsActing : !player.IsActing)
-            neoExdeath?.CastFromHelper(UmadActions.DeathBomb, player);
+        var member = party.Get(role);
+        if (member == null || !member.IsAlive() || party.IsBotDriven(member)) return;
+        var acting = member switch
+        {
+            SimPlayer player => player.IsActing,
+            SimNetworkPuppet puppet => puppet.PoseActing || puppet.Casting.IsBusy,
+            _ => member.Casting.IsBusy,
+        };
+        var failed = real ? acting : !acting;
+        if (failed)
+            neoExdeath?.CastFromHelper(UmadActions.DeathBomb, member);
     }
 
     public void OnStatusLost(StatusLost lost)

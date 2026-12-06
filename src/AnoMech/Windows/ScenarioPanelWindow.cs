@@ -38,8 +38,7 @@ internal sealed unsafe class ScenarioPanelWindow : Window
 
     public override void PreOpenCheck()
     {
-        IsOpen = RequestedOpen && mainWindow.IsOpen && !mainWindow.IsActuallyCollapsed
-                 && !mainWindow.ShowingMultiplayerSetup;
+        IsOpen = RequestedOpen && mainWindow.IsOpen && !mainWindow.IsActuallyCollapsed;
     }
 
     public override void PreDraw()

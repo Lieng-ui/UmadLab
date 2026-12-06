@@ -43,6 +43,7 @@ public sealed class UmadP3FullState
     public PartyRole Thunder3SecondTank { get; }
     public PartyRole Thunder4SoloTank { get; }
     public P3ThunderSwapOrder Thunder5Swap { get; }
+    public PartyRole TankLbRole { get; }
 
     // Spot indices match UmadP3LimitCutState: 0=S, 1=SE, 2=E, 3=NE, 4=N, 5=NW, 6=W, 7=SW
     public int FireSpot { get; }
@@ -126,6 +127,7 @@ public sealed class UmadP3FullState
         Thunder3FirstTank = overrides.Thunder3Swap == P3ThunderSwapOrder.MtThenSt ? PartyRole.MainTank : PartyRole.OffTank;
         Thunder3SecondTank = Thunder3FirstTank == PartyRole.MainTank ? PartyRole.OffTank : PartyRole.MainTank;
         Thunder5Swap = overrides.Thunder5Swap;
+        TankLbRole = overrides.TankLbUser == P3TankLbUser.Mt ? PartyRole.MainTank : PartyRole.OffTank;
         FireSpot = overrides.FireSpot is 1 or 3 or 5 or 7 ? overrides.FireSpot.Value : rng.NextObj(1, 3, 5, 7);
         WaterSpot = Mod8(FireSpot + 4);
         WindSpot = Mod8(FireSpot + (rng.NextBool() ? 2 : 6));

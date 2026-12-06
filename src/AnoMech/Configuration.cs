@@ -1,5 +1,6 @@
 using Dalamud.Configuration;
 using System;
+using AnoMech.Core.Game.Party;
 using AnoMech.Multiplayer;
 using AnoMech.Network;
 
@@ -21,6 +22,7 @@ public class Configuration : IPluginConfiguration
     public bool EnableFukaGcdFix { get; set; } = true;
     public bool AutoCollapseWhileRunning { get; set; } = false;
     public string LastSelectedScenario { get; set; } = "";
+    public PartyRole? LastSelectedRole { get; set; }
 
     // Scenario overrides and the chainer's settings, keyed by the overrides type. Those objects
     // live on instances rebuilt every load, so this is where their values survive a restart.
@@ -34,9 +36,9 @@ public class Configuration : IPluginConfiguration
     // DefaultRelay while UseCustomRelay is on. Kept while the default is picked, so switching
     // back doesn't mean typing it again.
     public string RelayServerUrl { get; set; } = "";
-    public bool UseCustomRelay { get; set; }
+    public bool UseCustomRelay { get; set; } = true;
 
-    public string ActiveRelayUrl() => UseCustomRelay ? RelayServerUrl.Trim() : DefaultRelay.Url;
+    public string ActiveRelayUrl() => RelayServerUrl.Trim();
 
     // The servers the active one is grouped with (RelayGroups), as its /info last listed them, so
     // the others stay reachable while it's down. RelayGroupOrigin: the server that listed them.
@@ -54,13 +56,10 @@ public class Configuration : IPluginConfiguration
 
     public int EmbeddedRelayPort { get; set; } = 7890;
 
-    public string TokenForRelay(string url)
-    {
-        // A password saved before it was tied to a relay belongs to the one saved alongside it.
-        if (RelayTokenOrigin.Length == 0 && RelayAccessToken.Length != 0) RelayTokenOrigin = OriginOf(RelayServerUrl);
-        var origin = OriginOf(url);
-        return origin.Length != 0 && origin == RelayTokenOrigin ? RelayAccessToken : "";
-    }
+    public bool SyncTeammateAppearance { get; set; } = true;
+    public bool SyncTeammateLookAt { get; set; } = true;
+
+    public string TokenForRelay(string url) => "";
 
     public static string OriginOf(string url)
     {

@@ -49,6 +49,7 @@ public sealed class UmadChainSettings
     public P3ThunderSwapOrder P3Thunder3Swap { get; set; } = P3ThunderSwapOrder.MtThenSt;
     public P3ThunderSoloTank P3Thunder4Solo { get; set; } = P3ThunderSoloTank.St;
     public P3ThunderSwapOrder P3Thunder5Swap { get; set; } = P3ThunderSwapOrder.StThenMt;
+    public P3TankLbUser P3TankLbUser { get; set; } = P3TankLbUser.Mt;
     public float P3ChaosKillDelayAfterBigBangSec { get; set; } = 12.5f;
     public float P3ExdeathKillDelayAfterChaosSec { get; set; } = 6.0f;
     public float P5ClearTimeSec { get; set; } = 205.0f;
@@ -130,6 +131,7 @@ public sealed class UmadEncounterChain : IDisposable
     public P3ThunderSwapOrder P3Thunder3Swap { get => Settings.P3Thunder3Swap; set => Settings.P3Thunder3Swap = value; }
     public P3ThunderSoloTank P3Thunder4Solo { get => Settings.P3Thunder4Solo; set => Settings.P3Thunder4Solo = value; }
     public P3ThunderSwapOrder P3Thunder5Swap { get => Settings.P3Thunder5Swap; set => Settings.P3Thunder5Swap = value; }
+    public P3TankLbUser P3TankLbUser { get => Settings.P3TankLbUser; set => Settings.P3TankLbUser = value; }
     public float P3ChaosKillDelayAfterBigBangSec { get => Settings.P3ChaosKillDelayAfterBigBangSec; set => Settings.P3ChaosKillDelayAfterBigBangSec = value; }
     public float P3ExdeathKillDelayAfterChaosSec { get => Settings.P3ExdeathKillDelayAfterChaosSec; set => Settings.P3ExdeathKillDelayAfterChaosSec = value; }
     public float P5ClearTimeSec { get => Settings.P5ClearTimeSec; set => Settings.P5ClearTimeSec = value; }
@@ -253,6 +255,7 @@ public sealed class UmadEncounterChain : IDisposable
         P3Thunder3Swap = P3ThunderSwapOrder.MtThenSt;
         P3Thunder4Solo = P3ThunderSoloTank.St;
         P3Thunder5Swap = P3ThunderSwapOrder.StThenMt;
+        P3TankLbUser = P3TankLbUser.Mt;
     }
 
     public void ClearCheckpoints()
@@ -609,6 +612,7 @@ public sealed class UmadEncounterChain : IDisposable
                 SetPropertyIfWritable(ov, "Thunder3Swap", P3Thunder3Swap);
                 SetPropertyIfWritable(ov, "Thunder4Solo", P3Thunder4Solo);
                 SetPropertyIfWritable(ov, "Thunder5Swap", P3Thunder5Swap);
+                SetPropertyIfWritable(ov, "TankLbUser", P3TankLbUser);
                 SetPropertyIfWritable(ov, "ChaosKillDelayAfterBigBangSec", Math.Clamp(P3ChaosKillDelayAfterBigBangSec, 5.0f, 25.0f));
                 SetPropertyIfWritable(ov, "ExdeathKillDelayAfterChaosSec", Math.Clamp(P3ExdeathKillDelayAfterChaosSec, 2.0f, 9.5f));
             }
@@ -620,12 +624,31 @@ public sealed class UmadEncounterChain : IDisposable
             else if (stageIndex == 4)
             {
                 SetPropertyIfWritable(ov, "ClearTimeSec", Math.Clamp(P5ClearTimeSec, 160.0f, 220.0f));
+                SetPropertyIfWritable(ov, "PlayOpeningTransitionWhenSolo", suppressNextCountdown);
             }
         }
 
         var suppressField = scenario.GetType().GetField("SuppressNextCountdown");
+        SetSuppressNextCountdown(scenario, suppressNextCountdown);
+    }
+
+    internal static void SetSuppressNextCountdown(IScenario scenario, bool suppress)
+    {
+        var suppressField = scenario.GetType().GetField("SuppressNextCountdown");
         if (suppressField != null && suppressField.IsStatic && suppressField.FieldType == typeof(bool))
-            suppressField.SetValue(null, suppressNextCountdown);
+            suppressField.SetValue(null, suppress);
+    }
+
+    internal void ApplyStageOverridesForMultiplayer(int stageIndex, IScenario scenario, bool isChainedFollowup)
+    {
+        var countdownToApply = isChainedFollowup ? 0f : Math.Clamp(CountdownSeconds, 0f, 15f);
+        ApplyStageOverrides(stageIndex, scenario, countdownToApply, suppressNextCountdown: isChainedFollowup);
+    }
+
+    internal void OnMultiplayerStageStarted(bool isChainedFollowup, float advanceCooldownsSec)
+    {
+        if (isChainedFollowup && advanceCooldownsSec > 0.1f)
+            AdvancePlayerCooldowns(advanceCooldownsSec);
     }
 
     private static void SetPropertyIfWritable<T>(object target, string propertyName, T value)
@@ -677,7 +700,14 @@ public sealed class UmadEncounterChain : IDisposable
 
 public static class UmadEncounterChainUi
 {
-    public static void DrawBody(UmadEncounterChain chain, bool startDisabled, string? startDisabledReason)
+    public static void DrawBody(
+        UmadEncounterChain chain,
+        bool startDisabled,
+        string? startDisabledReason,
+        Action<PartyRole?>? onRoleChanged = null,
+        bool inSession = false,
+        bool isGuest = false,
+        bool settingsLocked = false)
     {
         var uiScale = ImGuiHelpers.GlobalScale;
         var labelColWidth = 152f * uiScale;
@@ -686,53 +716,71 @@ public static class UmadEncounterChainUi
         if (ImGui.TreeNodeEx("基础设置###chain-setup",
                 ImGuiTreeNodeFlags.DefaultOpen | ImGuiTreeNodeFlags.FramePadding))
         {
-            var roleOptions = UmadEncounterChain.GetRoleOptions();
-            var currentRoleIdx = 0;
-            for (var i = 0; i < roleOptions.Count; i++)
+            if (inSession && isGuest)
             {
-                if (roleOptions[i].Role == chain.SelectedRole)
-                {
-                    currentRoleIdx = i;
-                    break;
-                }
+                ImGui.TextDisabled("联机模式已启动，请等待房主设置");
             }
-
-            ImGui.TextUnformatted("玩家位置");
-            ImGui.SameLine(labelColWidth);
-            ImGui.SetNextItemWidth(itemWidth);
-            if (ImGui.BeginCombo("##umad_role", roleOptions[currentRoleIdx].DisplayName))
+            else
             {
-                for (var i = 0; i < roleOptions.Count; i++)
+                if (!inSession)
                 {
-                    var selected = i == currentRoleIdx;
-                    if (ImGui.Selectable(roleOptions[i].DisplayName, selected))
-                        chain.SelectedRole = roleOptions[i].Role;
-                    if (selected) ImGui.SetItemDefaultFocus();
+                    var roleOptions = UmadEncounterChain.GetRoleOptions();
+                    var currentRoleIdx = 0;
+                    for (var i = 0; i < roleOptions.Count; i++)
+                    {
+                        if (roleOptions[i].Role == chain.SelectedRole)
+                        {
+                            currentRoleIdx = i;
+                            break;
+                        }
+                    }
+
+                    ImGui.TextUnformatted("玩家位置");
+                    ImGui.SameLine(labelColWidth);
+                    ImGui.SetNextItemWidth(itemWidth);
+                    if (ImGui.BeginCombo("##umad_role", roleOptions[currentRoleIdx].DisplayName))
+                    {
+                        for (var i = 0; i < roleOptions.Count; i++)
+                        {
+                            var selected = i == currentRoleIdx;
+                            if (ImGui.Selectable(roleOptions[i].DisplayName, selected))
+                            {
+                                var picked = roleOptions[i].Role;
+                                if (onRoleChanged != null)
+                                    onRoleChanged(picked);
+                                else
+                                    chain.SelectedRole = picked;
+                            }
+                            if (selected) ImGui.SetItemDefaultFocus();
+                        }
+                        ImGui.EndCombo();
+                    }
                 }
-                ImGui.EndCombo();
-            }
 
-            var cd = chain.CountdownSeconds;
-            ImGui.TextUnformatted("开怪倒数");
-            ImGui.SameLine(labelColWidth);
-            ImGui.SetNextItemWidth(itemWidth);
-            if (ImGui.SliderFloat("##umad_cd", ref cd, 0f, 15f, "%.0f s"))
-                chain.CountdownSeconds = MathF.Round(cd);
+                ImGui.BeginDisabled(settingsLocked);
+                var cd = chain.CountdownSeconds;
+                ImGui.TextUnformatted("开怪倒数");
+                ImGui.SameLine(labelColWidth);
+                ImGui.SetNextItemWidth(itemWidth);
+                if (ImGui.SliderFloat("##umad_cd", ref cd, 0f, 15f, "%.0f s"))
+                    chain.CountdownSeconds = MathF.Round(cd);
 
-            var startPhaseIdx = Math.Clamp(chain.StartPhaseIndex, 0, UmadEncounterChain.Stages.Length - 1);
-            ImGui.TextUnformatted("起始阶段");
-            ImGui.SameLine(labelColWidth);
-            ImGui.SetNextItemWidth(itemWidth);
-            if (ImGui.BeginCombo("##umad_start_phase", UmadEncounterChain.Stages[startPhaseIdx].Label))
-            {
-                for (var i = 0; i < UmadEncounterChain.Stages.Length; i++)
+                var startPhaseIdx = Math.Clamp(chain.StartPhaseIndex, 0, UmadEncounterChain.Stages.Length - 1);
+                ImGui.TextUnformatted("起始阶段");
+                ImGui.SameLine(labelColWidth);
+                ImGui.SetNextItemWidth(itemWidth);
+                if (ImGui.BeginCombo("##umad_start_phase", UmadEncounterChain.Stages[startPhaseIdx].Label))
                 {
-                    var selected = i == startPhaseIdx;
-                    if (ImGui.Selectable(UmadEncounterChain.Stages[i].Label, selected))
-                        chain.StartPhaseIndex = i;
-                    if (selected) ImGui.SetItemDefaultFocus();
+                    for (var i = 0; i < UmadEncounterChain.Stages.Length; i++)
+                    {
+                        var selected = i == startPhaseIdx;
+                        if (ImGui.Selectable(UmadEncounterChain.Stages[i].Label, selected))
+                            chain.StartPhaseIndex = i;
+                        if (selected) ImGui.SetItemDefaultFocus();
+                    }
+                    ImGui.EndCombo();
                 }
-                ImGui.EndCombo();
+                ImGui.EndDisabled();
             }
 
             ImGui.TreePop();
@@ -743,9 +791,18 @@ public static class UmadEncounterChainUi
         if (ImGui.TreeNodeEx("阶段设置###chain-stage-settings-v2",
                 ImGuiTreeNodeFlags.FramePadding))
         {
-            ImGui.BeginChild("##chain_stage_settings_scroll", new Vector2(420f * uiScale, 360f * uiScale), false);
-            DrawStageSettings(chain, uiScale);
-            ImGui.EndChild();
+            if (inSession && isGuest)
+            {
+                ImGui.TextDisabled("联机模式已启动，请等待房主设置");
+            }
+            else
+            {
+                ImGui.BeginChild("##chain_stage_settings_scroll", new Vector2(420f * uiScale, 360f * uiScale), false);
+                ImGui.BeginDisabled(settingsLocked);
+                DrawStageSettings(chain, uiScale);
+                ImGui.EndDisabled();
+                ImGui.EndChild();
+            }
             ImGui.TreePop();
         }
 
@@ -754,31 +811,39 @@ public static class UmadEncounterChainUi
         if (ImGui.TreeNodeEx("自动存档###chain-checkpoints-v2",
                 ImGuiTreeNodeFlags.FramePadding))
         {
-            if (chain.HasAnyCheckpoint)
+            if (inSession)
             {
-                if (ImGui.SmallButton("清空存档##chain_clear_cp"))
-                    chain.ClearCheckpoints();
+                ImGui.TextDisabled("联机模式下已禁用串联器读档功能");
             }
-
-            for (var i = 0; i < UmadEncounterChain.Stages.Length; i++)
+            else
             {
-                var spec = UmadEncounterChain.Stages[i];
-                var cp = chain.GetCheckpoint(i);
-
-                ImGui.TextUnformatted(spec.Label);
-                if (cp is not null)
+                if (chain.HasAnyCheckpoint)
                 {
-                    ImGui.SameLine();
-                    ImGui.BeginDisabled(startDisabled);
-                    if (ImGui.SmallButton($"读档##load_cp_{i}"))
-                        chain.LoadCheckpoint(i);
-                    ImGui.EndDisabled();
-                    if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                    if (ImGui.SmallButton("清空存档##chain_clear_cp"))
+                        chain.ClearCheckpoints();
+                }
+
+                for (var i = 0; i < UmadEncounterChain.Stages.Length; i++)
+                {
+                    var spec = UmadEncounterChain.Stages[i];
+                    var cp = chain.GetCheckpoint(i);
+
+                    ImGui.TextUnformatted(spec.Label);
+                    if (cp is not null)
                     {
-                        if (startDisabled && !string.IsNullOrEmpty(startDisabledReason))
-                            ImGui.SetTooltip(startDisabledReason);
-                        else
-                            ImGui.SetTooltip($"存档时间 {cp.CapturedAt:HH:mm:ss}\nBuff: {cp.Statuses.Length} 个 | 冷却中技能: {cp.ActiveCooldownCount} 个\n点击立即从 {spec.Label} 开头恢复并继续串联");
+                        ImGui.SameLine();
+                        var loadDisabled = startDisabled || settingsLocked;
+                        ImGui.BeginDisabled(loadDisabled);
+                        if (ImGui.SmallButton($"读档##load_cp_{i}"))
+                            chain.LoadCheckpoint(i);
+                        ImGui.EndDisabled();
+                        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                        {
+                            if (loadDisabled && !string.IsNullOrEmpty(startDisabledReason))
+                                ImGui.SetTooltip(startDisabledReason);
+                            else
+                                ImGui.SetTooltip($"存档时间 {cp.CapturedAt:HH:mm:ss}\nBuff: {cp.Statuses.Length} 个 | 冷却中技能: {cp.ActiveCooldownCount} 个\n点击立即从 {spec.Label} 开头恢复并继续串联");
+                        }
                     }
                 }
             }
@@ -862,6 +927,14 @@ public static class UmadEncounterChainUi
         string[] p3MtBossLabels = ["MT小艾(ST卡奥斯)", "MT卡奥斯(ST小艾)"];
         string[] p3ThunderSoloLabels = ["MT 单吃两下", "ST 单吃两下"];
         string[] p3ThunderSwapLabels = ["MT -> ST 换T", "ST -> MT 换T"];
+        string[] p3TankLbLabels = ["MT 开 TLB", "ST 开 TLB"];
+
+        var p3Tlb = (int)chain.P3TankLbUser;
+        ImGui.TextUnformatted("P3 一运坦克 LB");
+        ImGui.SameLine(labelColWidth);
+        ImGui.SetNextItemWidth(itemWidth);
+        if (ImGui.Combo("##umad_p3_tlb_user", ref p3Tlb, p3TankLbLabels, p3TankLbLabels.Length))
+            chain.P3TankLbUser = (P3TankLbUser)p3Tlb;
 
         var p3D1Mt = (int)chain.P3Decisive1MtBoss;
         ImGui.TextUnformatted("P3 1决战仇恨");
@@ -920,21 +993,21 @@ public static class UmadEncounterChainUi
         ImGui.SameLine(labelColWidth);
         ImGui.SetNextItemWidth(itemWidth);
         if (ImGui.SliderFloat("##umad_p3_chaos_kill", ref chaosDelay, 5.0f, 25.0f, "+%.1f s"))
-            chain.P3ChaosKillDelayAfterBigBangSec = chaosDelay;
+            chain.P3ChaosKillDelayAfterBigBangSec = MathF.Round(chaosDelay * 10f) / 10f;
 
         var exDelay = chain.P3ExdeathKillDelayAfterChaosSec;
         ImGui.TextUnformatted("卡奥斯死后小艾击杀");
         ImGui.SameLine(labelColWidth);
         ImGui.SetNextItemWidth(itemWidth);
         if (ImGui.SliderFloat("##umad_p3_ex_kill", ref exDelay, 2.0f, 9.5f, "+%.1f s"))
-            chain.P3ExdeathKillDelayAfterChaosSec = exDelay;
+            chain.P3ExdeathKillDelayAfterChaosSec = MathF.Round(exDelay * 10f) / 10f;
 
         var p5Clear = chain.P5ClearTimeSec;
         ImGui.TextUnformatted("P5 结束时间");
         ImGui.SameLine(labelColWidth);
         ImGui.SetNextItemWidth(itemWidth);
         if (ImGui.SliderFloat("##umad_p5_clear", ref p5Clear, 160f, 220f, "%.1f s"))
-            chain.P5ClearTimeSec = p5Clear;
+            chain.P5ClearTimeSec = MathF.Round(p5Clear * 10f) / 10f;
 
         ImGui.Separator();
         ImGui.TextUnformatted("小抄开关");

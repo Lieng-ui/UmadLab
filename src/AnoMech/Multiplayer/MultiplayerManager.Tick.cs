@@ -21,6 +21,8 @@ public sealed partial class MultiplayerManager
         DebugBotControl.Enabled = false;
         Plugin.Game.PartyMemberKilled -= OnPartyMemberKilledHost;
         Session.Started = false; // or the Start button stays disabled
+        ResetChainRunState();
+        ResetVisualSyncState();
     }
 
     // Tick()'s edge trigger fires once per run (hostScenarioStarted), so a Reset followed by
@@ -63,6 +65,7 @@ public sealed partial class MultiplayerManager
         peerNatives = null;
         peerEnteredInstance = false;
         peerRunStarted = false;
+        ResetChainRunState();
     }
 
     // Subscribed on first Tick (Plugin.Game isn't set at field-init time); the
@@ -74,11 +77,20 @@ public sealed partial class MultiplayerManager
         if (gameEventsSubscribed) return;
         gameEventsSubscribed = true;
         Plugin.Game.InstanceExited += OnInstanceExited;
+        Plugin.Game.RunFinished += OnHostGameRunFinished;
         Natives.UserActions.Acted += OnActed;
         Plugin.Game.World.Announced += text =>
         {
             if (!IsHost || stream == null) return;
             _ = Send(new AnnouncementMessage(text));
+        };
+        Plugin.Game.World.RoleChatEmitted += (targetRole, text) =>
+        {
+            if (!IsHost || stream == null) return;
+            if (targetRole is { } role
+                && (!Session.ClaimedBy.TryGetValue(role, out var peerId) || peerId == MyPeerId))
+                return;
+            _ = Send(new AnnouncementMessage(text, targetRole, RawChat: true));
         };
     }
 
@@ -113,9 +125,6 @@ public sealed partial class MultiplayerManager
         _ = Send(new GamePacketsMessage(r.Drain()));
     }
 
-    // Zone loads take seconds on a slow client; past this the run is called off.
-    private const float EnterTimeoutSeconds = 30f;
-
     // As Game.EnterAndStart waits after seating: the doppels stand on every client before the
     // run talks to them.
     private const float StageSettleSeconds = 2f;
@@ -123,16 +132,7 @@ public sealed partial class MultiplayerManager
     private void TickHostEntry(float deltaSeconds)
     {
         if (!running || hostRunParams is not { } p || pendingEntered is not { } pending) return;
-        enterTimer += deltaSeconds;
-        if (pending.Count > 0)
-        {
-            if (enterTimer < EnterTimeoutSeconds) return;
-            var names = string.Join(", ", pending.Select(Session.NameOf));
-            DiagnosticLog.Warn($"[Multiplayer] {names} didn't enter the zone within {EnterTimeoutSeconds:F0}s -- calling the run off.");
-            if (Plugin.Game.World.Map.IsInInstance) Plugin.Game.Leave();
-            BroadcastRunEnded(returnedToInn: true, $"{names} didn't make it into the zone");
-            return;
-        }
+        if (pending.Count > 0) return;
         if (hostStageSetFor is not { } settled) return;
         hostStageSetFor = settled + deltaSeconds;
         if (hostStageSetFor < StageSettleSeconds) return;
@@ -154,28 +154,7 @@ public sealed partial class MultiplayerManager
         SubscribeGameEventsOnce();
         DrainPendingMessages();
         TickReconnect();
-
-        // Before the IsConnected return below: the join may still be connecting or reconnecting.
-        if (IsJoinTimedOut)
-        {
-            var reason = JoinTimedOutReason();
-            DiagnosticLog.Warn($"[Multiplayer] Gave up joining session {SessionCode} after {JoinDeadlineMs / 1000}s: {reason}");
-            LeaveSession();
-            SessionEndReason = reason;
-            LobbyChanged?.Invoke();
-            return;
-        }
-
-        // Before the IsConnected return below: this is the relay-down case.
-        if (IsHost && disconnectedSinceMs is { } since && running && Plugin.Game.World.Map.IsInInstance
-            && NowMs - since > PeerStaleTimeoutMs)
-        {
-            DiagnosticLog.Warn($"[Multiplayer] Disconnected from the relay for over {PeerStaleTimeoutMs / 1000}s while running -- leaving the zone myself (every peer has likely already given up waiting and left on their own).");
-            Plugin.Game.Leave();
-            EndHostRunLocally();
-            disconnectedSinceMs = null;
-            LobbyChanged?.Invoke();
-        }
+        EnforceReadyCheckConnection();
 
         if (relay is { IsConnected: true } && !TickLink(deltaSeconds)) return;
         TickRun(deltaSeconds);
@@ -186,6 +165,7 @@ public sealed partial class MultiplayerManager
     private bool TickLink(float deltaSeconds)
     {
         AnnounceOwnJobIfChanged();
+        TickOwnAppearance(deltaSeconds);
         ResendHelloUntilAcknowledged(deltaSeconds);
 
         if (IsHost)
@@ -197,49 +177,20 @@ public sealed partial class MultiplayerManager
                 SendPingAndRefreshStatuses();
             }
 
-            if (pendingStartResponses is { Count: > 0 } pending)
-            {
-                startCheckTimer += deltaSeconds;
-                if (startCheckTimer >= StartCheckTimeoutSeconds)
-                {
-                    DiagnosticLog.Info($"[Multiplayer] StartCheck timed out waiting on: {string.Join(", ", pending.Select(Session.NameOf))}.");
-                    foreach (var peerId in pending)
-                        startCheckFailures[peerId] = "no response";
-                    FinishStartCheck();
-                }
-            }
-
             if (deferredLeaveMs.Count > 0) ConfirmDeferredLeaves();
             if (running && Plugin.Game.World.Map.IsInInstance) EndRunIfBehind();
-        }
-        else if (IsSessionNotFound)
-        {
-            DiagnosticLog.Warn($"[Multiplayer] No host responded within {NoHostFoundTimeoutMs / 1000}s of joining session {SessionCode} -- session not found.");
-            var reason = $"Reached the server, but no host answered in session {SessionCode}. "
-                         + "Check the code, or ask the host whether their session is still up.";
-            LeaveSession();
-            SessionEndReason = reason;
-            LobbyChanged?.Invoke();
-            return false;
-        }
-        else if (IsHostStale)
-        {
-            // Only a host that vanished without a SessionEnded (crash, hard drop). IsInInstance
-            // rather than running: the deferred zone entry may not have happened yet, and
-            // Leave() assumes it has.
-            DiagnosticLog.Warn($"[Multiplayer] Lost contact with the host (no message in {SecondsSinceHostMessage:F1}s, threshold {PeerStaleTimeoutMs / 1000}s) -- leaving.");
-            if (running && Plugin.Game.World.Map.IsInInstance) LeavePeerStay();
-            LeaveSession();
-            SessionEndReason = "Lost contact with the host.";
-            LobbyChanged?.Invoke();
-            return false;
         }
 
         if (IsHost)
         {
             if (startWait.Tick()) LobbyChanged?.Invoke();
+            TickReadyCheck(deltaSeconds);
         }
-        else AnswerStartCheck(deltaSeconds);
+        else
+        {
+            AnswerStartCheck(deltaSeconds);
+            TickReadyCheckPeer(deltaSeconds);
+        }
         return true;
     }
 
@@ -273,10 +224,12 @@ public sealed partial class MultiplayerManager
                 return;
             }
             recorder?.RecordAfflictions(Plugin.Game.World.Party);
-            FlushPackets();
+            if (!hostChainStageTransitionPending) FlushPackets();
+            TickHostChainTransition(deltaSeconds);
             if (!aiReplayStateSent) TrySendAiReplayState();
             SendMidRunUpdate();
             SendForcedMoves();
+            TickVisualSync();
             BroadcastRoles();
         }
         else
@@ -293,6 +246,7 @@ public sealed partial class MultiplayerManager
             TickDebugBotReplay(deltaSeconds);
             SyncClockToHost();
             CatchUpClockToHost();
+            TickVisualSync();
             SendSelfPose();
         }
     }

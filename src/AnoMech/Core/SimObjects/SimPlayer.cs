@@ -69,21 +69,6 @@ public sealed class SimPlayer : SimCharacter, ISimPartyMember
         GoDown(byEnvironment);
     }
 
-    internal override void ClearRunState()
-    {
-        if (Proxy is { Exists: true } chara && Plugin.Game?.World.Map is { IsInInstance: true } map)
-        {
-            var dutyLevel = Natives.Data.DutyLevel(map.TerritoryId) ?? 100;
-            if (dutyLevel >= 100)
-            {
-                var targetMaxHp = PartyHealth.MaxHealthForJob((byte)PlayerJob.Current, dutyLevel);
-                if (chara.MaxHealth != targetMaxHp)
-                    chara.SetVitals(targetMaxHp, targetMaxHp);
-            }
-        }
-        base.ClearRunState();
-    }
-
     public override void Despawn()
     {
         base.Despawn();

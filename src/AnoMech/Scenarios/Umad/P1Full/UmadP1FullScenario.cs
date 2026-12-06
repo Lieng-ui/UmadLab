@@ -8,6 +8,7 @@ using AnoMech.Core.Game;
 using AnoMech.Core.Game.Ai;
 using AnoMech.Core.Game.Geometry;
 using AnoMech.Core.Game.Party;
+using AnoMech.Core.Native.Interfaces;
 using AnoMech.Core.SimObjects;
 using AnoMech.Scenarios.Umad.P1GravenImage1;
 using AnoMech.Scenarios.Umad.P1GravenImage2;
@@ -22,11 +23,14 @@ public sealed class UmadP1FullScenario : IScenario
     public string Name => "Full";
     public IPhase Phase => UmadZone.P1;
     public float BgmSecondsAtStart => 0f;
-    public float BgmStartDelaySeconds => state?.CountdownSeconds ?? 0f;
+    public float BgmStartDelaySeconds => activeCountdown;
     public bool SupportsSolo => true;
-    public bool SupportsMultiplayer => false;
+    public bool SupportsMultiplayer => true;
     public IReadOnlyList<IScenarioAi> AiStrats => [new UmadP1FullAi()];
     public object SettingsOverrides => settingsWindow.Overrides;
+
+    public static bool SuppressNextCountdown;
+    private float activeCountdown;
 
     private const float Gi2Offset = 78.0f;
     private const float Gi3Offset = 146.0f;
@@ -134,10 +138,21 @@ public sealed class UmadP1FullScenario : IScenario
 
     public UmadP1FullState? LastState { get; private set; }
 
+    private static readonly (ushort Id, string Key)[] ThunderFireTimelines =
+    [
+        (6090, "mon_sp/gimmick/z3oa_boss_gimmick03"),
+        (7530, "mon_sp/gimmick/n4g1_boss_gimmick06"),
+        (5823, "mon_sp/gimmick/e3d3_boss_gimmick01"),
+    ];
+
     public void DrawSettings() => settingsWindow.Draw();
 
     public void RunInstanceEvents(SimWorld instanceWorld)
     {
+        Natives.TimelinePreload.Preload(ThunderFireTimelines, "UmadP1Full");
+        if (Plugin.Game.Mode == SessionMode.Peer)
+            activeCountdown = Math.Clamp(settingsWindow.Overrides.CountdownSeconds, 0f, 15f);
+        ScheduleCountdownLogs(instanceWorld, activeCountdown);
     }
 
     private void At(float fightTime, Action action)
@@ -153,14 +168,16 @@ public sealed class UmadP1FullScenario : IScenario
     {
         world = worldParam;
         party = world.Party;
+        var suppressCd = SuppressNextCountdown;
+        SuppressNextCountdown = false;
         state = new UmadP1FullState(world.Rng, settingsWindow.Overrides);
+        activeCountdown = suppressCd ? 0f : state.CountdownSeconds;
         LastState = state;
         currentAggroTank = state.Vicious1Tank;
 
         CleanupObjects();
 
         world.Events.Add(0f, SpawnInitialActors);
-        ScheduleCountdownLogs();
 
         ScheduleGravenImage1();
         ScheduleGravenImage2();
@@ -188,23 +205,23 @@ public sealed class UmadP1FullScenario : IScenario
         TickArrows(delta, elapsed);
     }
 
-    private void ScheduleCountdownLogs()
+    private static void ScheduleCountdownLogs(SimWorld targetWorld, float countdownSeconds)
     {
-        var total = (int)MathF.Round(state.CountdownSeconds);
+        var total = (int)MathF.Round(countdownSeconds);
         if (total <= 0) return;
         for (var rem = total; rem >= 1; rem--)
         {
             if (rem == total || rem <= 5 || rem % 5 == 0)
             {
                 var captured = rem;
-                world.Events.Add(total - captured, () =>
+                targetWorld.Events.Add(total - captured, () =>
                 {
-                    Plugin.ChatGui?.Print($"[绝妖星 P1] 战斗开始倒计时：{captured}秒");
+                    Plugin.ChatGui?.Print($"[绝妖星 P1] 开怪倒数：{captured}s");
                     DiagnosticLog.Info($"[UmadP1Full] Pull countdown: {captured}s");
                 });
             }
         }
-        world.Events.Add(state.CountdownSeconds, () =>
+        targetWorld.Events.Add(countdownSeconds, () =>
         {
             Plugin.ChatGui?.Print("[绝妖星 P1] 战斗开始！");
             DiagnosticLog.Info("[UmadP1Full] Pull countdown: ENGAGE!");

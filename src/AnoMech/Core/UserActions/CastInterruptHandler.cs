@@ -50,28 +50,43 @@ internal sealed unsafe class CastInterruptHandler : IUserActionHandler
 
         if (hooks.MovementInputActive || hooks.IsJumping || cancelRequested)
         {
-            localPlayer.CancelCast(player->CastInfo.ActionId, CastCancelReason.SelfCancelled);
+            var castId = player->CastInfo.ActionId;
+            AnoMech.Core.DiagnosticLog.Info($"[sam-diag cancel] reason=SelfCancelled action={castId} target=0x{castTargetId:X} rem={remaining:F3} move={hooks.MovementInputActive} jump={hooks.IsJumping} cancelReq={cancelRequested}");
+            localPlayer.CancelCast(castId, CastCancelReason.SelfCancelled);
             ClearTrackedCast();
             return;
         }
 
-        if (EnemyTargetLost(player->CastInfo.ActionId))
+        if (EnemyTargetLost(player->CastInfo.ActionId, out var diagEnemy))
         {
-            localPlayer.CancelCast(player->CastInfo.ActionId, CastCancelReason.Cancelled);
+            var castId = player->CastInfo.ActionId;
+            AnoMech.Core.DiagnosticLog.Info($"[sam-diag cancel] reason=EnemyTargetLost action={castId} target=0x{castTargetId:X} rem={remaining:F3} {diagEnemy}");
+            localPlayer.CancelCast(castId, CastCancelReason.Cancelled);
             ClearTrackedCast();
         }
     }
 
-    private bool EnemyTargetLost(uint activeActionId)
+    private bool EnemyTargetLost(uint activeActionId, out string diag)
     {
+        diag = "";
         if (!castTargetWasEnemy || castTargetId == 0 || castAction != activeActionId) return false;
         var enemy = Plugin.Game?.World.Children.OfType<SimEnemy>()
             .FirstOrDefault(e => (ulong)e.GameObjectId == castTargetId);
-        if (enemy == null || !enemy.IsActive || !enemy.Targetable) return true;
+        if (enemy == null || !enemy.IsActive || !enemy.Targetable)
+        {
+            diag = $"enemyFound={enemy != null} enemyActive={enemy?.IsActive ?? false} enemyTargetable={enemy?.Targetable ?? false} bcFound=False bcTargetable=False";
+            return true;
+        }
         var cm = CharacterManager.Instance();
         if (cm == null) return false;
         var bc = cm->LookupBattleCharaByEntityId(enemy.GameObjectId.ObjectId);
-        return bc == null || !((GameObject*)bc)->GetIsTargetable();
+        var bcTargetable = bc != null && ((GameObject*)bc)->GetIsTargetable();
+        if (bc == null || !bcTargetable)
+        {
+            diag = $"enemyFound=True enemyActive={enemy.IsActive} enemyTargetable={enemy.Targetable} bcFound={bc != null} bcTargetable={bcTargetable}";
+            return true;
+        }
+        return false;
     }
 
     private void ClearTrackedCast()

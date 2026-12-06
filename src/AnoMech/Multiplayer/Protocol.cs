@@ -68,6 +68,12 @@ namespace AnoMech.Multiplayer;
 [JsonDerivedType(typeof(StreamStateMessage), "streamState")]
 [JsonDerivedType(typeof(StreamGapMessage), "streamGap")]
 [JsonDerivedType(typeof(StreamLostMessage), "streamLost")]
+[JsonDerivedType(typeof(SetReadyMessage), "setReady")]
+[JsonDerivedType(typeof(SwapRoleRequestMessage), "swapRequest")]
+[JsonDerivedType(typeof(SwapRoleResponseMessage), "swapResponse")]
+[JsonDerivedType(typeof(CancelReadyCheckMessage), "cancelReadyCheck")]
+[JsonDerivedType(typeof(ChainTransitionMessage), "chainTransition")]
+[JsonDerivedType(typeof(PeerTargetMessage), "peerTarget")]
 public abstract record MpMessage
 {
     // Its place in the sender's stream (SessionStream); 0 outside it.
@@ -119,7 +125,7 @@ internal interface IScenarioMidRunUpdateMessage : IHostOnlyMessage;
 // peer's stream (a new epoch for each join) and how far it has taken the host's, -1 if not yet.
 // DebugBot: the peer's own debug bot plays its seat.
 public sealed record HelloMessage(Guid PeerId, string DisplayName, string Version, string Checksum, byte ClassJob = 0,
-    long StreamEpoch = 0, long StreamSent = 0, long StreamReceived = -1, bool DebugBot = false) : MpMessage, IPeerMessage, IUnsequencedMessage;
+    long StreamEpoch = 0, long StreamSent = 0, long StreamReceived = -1, bool DebugBot = false, string? Appearance = null) : MpMessage, IPeerMessage, IUnsequencedMessage;
 
 public sealed record PeerBuildInfo(string Version, string Checksum)
 {
@@ -130,6 +136,20 @@ public sealed record PeerBuildInfo(string Version, string Checksum)
 // scenario/strat/waymark and clock. ScenarioSettings is the display summary; ScenarioSettingsJson
 // is the same overrides for a peer to actually apply (see ScenarioSettingsSync). DebugBots: the
 // players, the host included, whose own debug bot plays their seat.
+public sealed record SwapRequestState(
+    Guid RequestId,
+    Guid FromPeerId,
+    Guid ToPeerId,
+    PartyRole? FromRole,
+    PartyRole ToRole);
+
+public sealed record ReadyCheckState(
+    int Sequence,
+    bool Active,
+    List<Guid> ReadyPeers,
+    float? CountdownRemainingSec = null,
+    List<SwapRequestState>? PendingSwaps = null);
+
 public sealed record LobbyStateMessage(
     Guid HostId,
     Dictionary<PartyRole, Guid> ClaimedBy,
@@ -143,7 +163,13 @@ public sealed record LobbyStateMessage(
     List<string>? ScenarioSettings = null,
     string? ScenarioSettingsJson = null,
     RunClockState? Clock = null,
-    List<Guid>? DebugBots = null) : MpMessage, IHostOnlyMessage;
+    List<Guid>? DebugBots = null,
+    ReadyCheckState? ReadyCheck = null,
+    bool ChainMode = false,
+    int ChainStartPhase = 0,
+    int ChainCurrentStage = -1,
+    bool ChainRestoreCheckpoint = false,
+    Dictionary<Guid, string>? Appearances = null) : MpMessage, IHostOnlyMessage;
 
 // The host's event clock when the message left. A peer starts its run from it instead of from
 // zero, which would leave it behind by the host's load time plus the travel time. FrameSeconds is
@@ -152,6 +178,10 @@ public sealed record RunClockState(float EventClock, float FrameSeconds);
 
 public sealed record ClaimRoleMessage(Guid PeerId, PartyRole Role) : MpMessage, IPeerMessage;
 public sealed record ReleaseRoleMessage(Guid PeerId) : MpMessage, IPeerMessage;
+public sealed record SetReadyMessage(Guid PeerId, bool Ready) : MpMessage, IPeerMessage;
+public sealed record SwapRoleRequestMessage(Guid PeerId, PartyRole TargetRole) : MpMessage, IPeerMessage;
+public sealed record SwapRoleResponseMessage(Guid PeerId, Guid RequestId, bool Accept) : MpMessage, IPeerMessage;
+public sealed record CancelReadyCheckMessage(Guid PeerId) : MpMessage, IPeerMessage;
 
 // The named peer leaves on receipt. Banned: the host also drops everything it sends afterwards,
 // a fresh Hello included, until unbanned.
@@ -164,6 +194,15 @@ public sealed record EnterMessage : MpMessage, IHostOnlyMessage;
 public sealed record EnteredMessage(Guid PeerId) : MpMessage, IPeerMessage;
 
 public sealed record StartMessage(RunClockState? Clock = null) : MpMessage, IHostOnlyMessage;
+
+public sealed record ChainTransitionMessage(
+    int StageIndex,
+    int ScenarioIndex,
+    string? ScenarioSettingsJson,
+    bool IsChainedFollowup,
+    bool RestoreCheckpoint,
+    float AdvanceCooldownsSec,
+    RunClockState? Clock = null) : MpMessage, IHostOnlyMessage;
 
 // Sent before StartMessage; every claimed peer answers, so "can't start" reaches the host
 // instead of the peer's own start refusing it unseen.
@@ -178,7 +217,7 @@ public sealed record StartAbortMessage(Guid PeerId, string Reason) : MpMessage, 
 // Peer -> host. Applied to that peer's SimNetworkPuppet and republished in the next Roles list.
 // VX/VZ: the player's own velocity over the ground, so the others' copies carry on at their pace
 // between poses and know when they stopped. Jumping: their own client has them in a jump.
-public sealed record SelfPoseMessage(Guid PeerId, float X, float Y, float Z, float Rotation, float VX, float VZ, bool Jumping) : MpMessage, IPeerMessage, IUnsequencedMessage;
+public sealed record SelfPoseMessage(Guid PeerId, float X, float Y, float Z, float Rotation, float VX, float VZ, bool Jumping, bool Acting = false) : MpMessage, IPeerMessage, IUnsequencedMessage;
 
 // The players' seats, the host's own included, where the host has them.
 public sealed record RoleState(PartyRole Role, float X, float Y, float Z, float Rotation, float VX, float VZ, bool Jumping);
@@ -245,7 +284,7 @@ public sealed record P2AiReplayStateMessage(
 public sealed record P2LockonsUpdateMessage(Dictionary<PartyRole, uint> Lockons) : MpMessage, IScenarioMidRunUpdateMessage;
 
 // Replay of SimWorld.Announce: a scenario's own mid-run message to the party.
-public sealed record AnnouncementMessage(string Text) : MpMessage, IHostOnlyMessage;
+public sealed record AnnouncementMessage(string Text, PartyRole? TargetRole = null, bool RawChat = false) : MpMessage, IHostOnlyMessage;
 
 // The subset UmadP4KefkaSaysAi reads (UmadP4KefkaSaysState.FromNetworkReplay); MysteryCast
 // reduced to its three scalars.
@@ -355,3 +394,6 @@ public sealed record PeerAppliedRoleStatusMessage(Guid PeerId, List<PartyRole> R
 // Peer -> host: a step of this player's own action (IUserActions.Acted), which the host shows on
 // the peer's seat for the rest of the party. Target names an actor as a GamePacket does.
 public sealed record ActedMessage(Guid PeerId, PlayerActionStep Step, ActionType ActionType, uint ActionId, uint Target, float CastSeconds) : MpMessage, IPeerMessage;
+
+// Peer -> host: this player's current hard target (for LookAt) and weapon drawn state.
+public sealed record PeerTargetMessage(Guid PeerId, uint Target, bool WeaponDrawn = false) : MpMessage, IPeerMessage;

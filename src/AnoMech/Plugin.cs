@@ -105,7 +105,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
             windowSystem.AddWindow(ConfigWindow);
             windowSystem.AddWindow(MainWindow);
             windowSystem.AddWindow(MainWindow.ScenarioPanel);
-            windowSystem.AddWindow(MainWindow.PartyPanel);
+            windowSystem.AddWindow(MainWindow.ReadyCheck);
             FailureBanner = new FailureBanner();
             windowSystem.AddWindow(FailureBanner);
 #if DEBUG
@@ -279,8 +279,11 @@ public sealed class Plugin : IAsyncDalamudPlugin
         catch (Exception e) { DiagnosticLog.Warn($"[Plugin] Game.Tick threw: {e}"); }
         try { UmadChain.Tick(fw->FrameDeltaTime); }
         catch (Exception e) { DiagnosticLog.Warn($"[Plugin] UmadChain.Tick threw: {e}"); }
-        try { ScenarioSettingsStore.CaptureIfChanged(Config, Game.Catalog, UmadChain); }
-        catch (Exception e) { DiagnosticLog.Warn($"[Plugin] Saving scenario settings threw: {e}"); }
+        if (!Multiplayer.InSession || Multiplayer.IsHost)
+        {
+            try { ScenarioSettingsStore.CaptureIfChanged(Config, Game.Catalog, UmadChain); }
+            catch (Exception e) { DiagnosticLog.Warn($"[Plugin] Saving scenario settings threw: {e}"); }
+        }
 #if DEBUG
         try { DamageDebugWindow.Instance?.Tick(fw->FrameDeltaTime); }
         catch (Exception e) { DiagnosticLog.Warn($"[Plugin] DamageDebugWindow.Tick threw: {e}"); }
@@ -291,8 +294,15 @@ public sealed class Plugin : IAsyncDalamudPlugin
             // selected whether or not its window is open.
             if (Multiplayer.SessionCode != null)
             {
-                Multiplayer.PublishSelectedScenario(MainWindow.SelectedScenario);
-                Multiplayer.PublishScenarioSettings(MainWindow.SelectedScenario);
+                if (MainWindow.IsChainerSelected)
+                {
+                    Multiplayer.PublishChainSelection(UmadChain);
+                }
+                else
+                {
+                    Multiplayer.PublishSelectedScenario(MainWindow.SelectedScenario);
+                    Multiplayer.PublishScenarioSettings(MainWindow.SelectedScenario);
+                }
             }
             Multiplayer.Tick(fw->FrameDeltaTime);
         }
@@ -381,7 +391,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
             case "role":
                 if (tokens.Length >= 2 && UmadEncounterChain.TryParseRole(tokens[1], out var targetRole))
                 {
-                    UmadChain.SelectedRole = targetRole;
+                    MainWindow.SyncRoleOverride(targetRole);
                     ChatGui.Print($"[UmadChain] 玩家位置已设为: {UmadChain.FormatRoleLabel()}");
                 }
                 else

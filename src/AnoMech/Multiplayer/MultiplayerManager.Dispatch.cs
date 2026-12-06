@@ -78,7 +78,15 @@ public sealed partial class MultiplayerManager
                 JoinSessionCore(movedTo, SessionCode, redirected: true);
                 return;
             }
-            disconnectedSinceMs ??= NowMs;
+            if (!IsHost && IsConnectionRefused(failure))
+            {
+                DiagnosticLog.Warn("[Multiplayer] Disconnected with connection refused -- host closed room.");
+                LeavePeerStay();
+                LeaveSessionInternal(notifyOthers: false);
+                SessionEndReason = "无法连接房主（房间已关闭或蓝灯未连通）。";
+                LobbyChanged?.Invoke();
+                return;
+            }
             if (failure != null)
             {
                 DiagnosticLog.Warn($"[Multiplayer] Disconnected: {failure.Message}");
@@ -92,13 +100,9 @@ public sealed partial class MultiplayerManager
             BeginReconnect();
         });
 
-    // Others the relay removed alongside a ban (same address). They leave without a
-    // SessionEnded, so without this the host would keep them seated. Queued with the messages,
-    // so it lands after anything they sent before the ban and a late Hello can't re-seat them.
-    private sealed record RelayRemovedPeers(IReadOnlyList<Guid> Removed) : MpMessage;
-
     private void OnPeersRemovedOffThread(IRelayConnection source, IReadOnlyList<Guid> removed)
-        => OnMessageReceivedOffThread(new RelayRemovedPeers(removed), false, 0, Guid.Empty);
+    {
+    }
 
     private void Dispatch(MpMessage message, bool isFromHost, uint senderId, Guid senderPeerId)
     {
@@ -126,17 +130,6 @@ public sealed partial class MultiplayerManager
 
     private void DispatchCore(MpMessage message, bool isFromHost, uint senderId, Guid senderPeerId)
     {
-        if (message is RelayRemovedPeers notice)
-        {
-            if (!IsHost) return;
-            foreach (var peerId in notice.Removed)
-            {
-                if (!Session.Names.ContainsKey(peerId)) continue;
-                DiagnosticLog.Info($"[Multiplayer] Relay removed {Session.NameOf(peerId)} ({peerId}) along with a banned player on the same network.");
-                RemovePeer(peerId);
-            }
-            return;
-        }
         if (message is IHostOnlyMessage && !isFromHost)
         {
             DiagnosticLog.Warn($"[Multiplayer] Dropped {message.GetType().Name} -- relay says it wasn't from the host.");
@@ -154,16 +147,6 @@ public sealed partial class MultiplayerManager
             if (peerConnectionIds.TryGetValue(claimedId, out var bound) && bound != senderId)
                 DiagnosticLog.Info($"[Multiplayer] {Session.NameOf(claimedId)} reconnected on connection #{senderId} (was #{bound}).");
             peerConnectionIds[claimedId] = senderId;
-            if (bannedPeers.ContainsKey(claimedId))
-            {
-                // Repeat the kick and the relay ban for a banned client that rejoins or never got it.
-                if (message is HelloMessage)
-                {
-                    _ = Send(new KickMessage(claimedId, Banned: true));
-                    _ = relay?.ModerateAsync("ban", claimedId);
-                }
-                return;
-            }
         }
         if (!IsHost && isFromHost)
         {
@@ -187,10 +170,17 @@ public sealed partial class MultiplayerManager
                 Session.Names[hello.PeerId] = NetGuard.Clean(hello.DisplayName);
                 Session.Builds[hello.PeerId] = build;
                 Session.Jobs[hello.PeerId] = NetGuard.ClassJob(hello.ClassJob);
+                if (PlayerAppearance.TryParse(hello.Appearance, out _))
+                    Session.Appearances[hello.PeerId] = hello.Appearance!;
+                else if (hello.Appearance is null)
+                    Session.Appearances.Remove(hello.PeerId);
                 SetDebugBot(hello.PeerId, hello.DebugBot);
                 DiagnosticLog.Info($"[Multiplayer] Hello from {hello.PeerId} ({Session.NameOf(hello.PeerId)}), build {build.Version} ({build.ShortChecksum}), mismatch={IsVersionMismatched(hello.PeerId)}, debug bot={hello.DebugBot}.");
                 // Before the lobby state, which a fresh join takes as its first message.
                 if (stream != null) Transmit(stream.Hello(hello.PeerId, hello.StreamEpoch, hello.StreamReceived));
+                if (IsReadyCheckActive) OnRosterOrConfigChangedDuringReadyCheck();
+                peerStatuses[hello.PeerId] = new PeerStatusEntry(peerLatencyMs.TryGetValue(hello.PeerId, out var existingMs) ? existingMs : null, 0f);
+                pingTimer = PingIntervalSeconds;
                 BroadcastLobbyState();
                 lastRoles = null;
                 break;
@@ -208,13 +198,31 @@ public sealed partial class MultiplayerManager
                 peerLastSeenMs[release.PeerId] = NowMs;
                 ApplyRelease(release.PeerId);
                 break;
+            case SetReadyMessage setReady when IsHost:
+                peerLastSeenMs[setReady.PeerId] = NowMs;
+                ApplySetReady(setReady.PeerId, setReady.Ready);
+                break;
+            case SwapRoleRequestMessage swapReq when IsHost:
+                peerLastSeenMs[swapReq.PeerId] = NowMs;
+                ApplySwapRequest(swapReq.PeerId, swapReq.TargetRole);
+                break;
+            case SwapRoleResponseMessage swapResp when IsHost:
+                peerLastSeenMs[swapResp.PeerId] = NowMs;
+                ApplySwapResponse(swapResp.PeerId, swapResp.RequestId, swapResp.Accept);
+                break;
+            case CancelReadyCheckMessage cancelRc when IsHost:
+                peerLastSeenMs[cancelRc.PeerId] = NowMs;
+                ApplyCancelCountdownOrReady(cancelRc.PeerId);
+                break;
             case SelfPoseMessage pose when IsHost:
                 peerLastSeenMs[pose.PeerId] = NowMs;
                 OnSelfPoseReceived(pose);
                 break;
             case PongMessage pong when IsHost:
                 peerLastSeenMs[pong.PeerId] = NowMs;
-                peerLatencyMs[pong.PeerId] = PingClockMs() - pong.SentAtMs;
+                var pongLatencyMs = PingClockMs() - pong.SentAtMs;
+                peerLatencyMs[pong.PeerId] = pongLatencyMs;
+                peerStatuses[pong.PeerId] = new PeerStatusEntry(pongLatencyMs, 0f);
                 answeredPingMs[pong.PeerId] = Math.Max(answeredPingMs.GetValueOrDefault(pong.PeerId), Math.Min(pong.SentAtMs, PingClockMs()));
                 if (stream?.Pong(pong.PeerId, pong.StreamEpoch, pong.StreamSent, pong.StreamReceived) is { } askPeer) Transmit(askPeer);
                 break;
@@ -236,6 +244,10 @@ public sealed partial class MultiplayerManager
                 break;
             case ActedMessage acted when IsHost:
                 OnPeerActed(acted);
+                break;
+            case PeerTargetMessage peerTarget when IsHost:
+                peerLastSeenMs[peerTarget.PeerId] = NowMs;
+                OnPeerTargetReceived(peerTarget);
                 break;
             // Mitigation reports put statuses on the host's own characters: seated peers only,
             // known ids only, durations clamped.
@@ -297,6 +309,7 @@ public sealed partial class MultiplayerManager
 
             case LobbyStateMessage lobby when !IsHost:
                 Session.ApplyLobbyState(lobby);
+                SyncPeerReadyCheckFromLobby();
                 TagBotSeats();
                 NoteHelloAcknowledged();
                 ApplyHostScenarioSettings();
@@ -316,6 +329,9 @@ public sealed partial class MultiplayerManager
             case StartMessage start when !IsHost:
                 OnStartReceived(start.Clock);
                 break;
+            case ChainTransitionMessage chainTransition when PeerInRun:
+                OnChainTransitionReceived(chainTransition);
+                break;
             case GamePacketsMessage packets when !IsHost:
                 OnGamePacketsReceived(packets);
                 break;
@@ -334,7 +350,7 @@ public sealed partial class MultiplayerManager
             case StartAbortMessage abort when IsHost:
             {
                 var who = Session.NameOf(abort.PeerId);
-                var reason = $"{who} couldn't start: {NetGuard.Clean(abort.Reason)}";
+                var reason = $"{who} 无法开始：{NetGuard.Clean(abort.Reason)}";
                 DiagnosticLog.Warn($"[Multiplayer] {reason} -- ending the run for everyone.");
                 if (Plugin.Game.World.Map.IsInInstance) Plugin.Game.Leave();
                 BroadcastRunEnded(returnedToInn: true, reason);
@@ -378,16 +394,14 @@ public sealed partial class MultiplayerManager
                 foreach (var (id, entry) in status.Statuses)
                     peerStatuses[id] = entry;
                 break;
-            // The host leaving ends the session for everyone; a departing peer only shrinks
-            // the roster.
+            // The host leaving ends the session for everyone and returns peers to the inn.
             case SessionEndedMessage ended when ended.PeerId == Session.HostId && isFromHost:
             {
                 var who = Session.NameOf(ended.PeerId); // before LeaveSessionInternal wipes Session
-                DiagnosticLog.Info($"[Multiplayer] Host {who} left -- session ending for the whole group.");
-                // IsInInstance, not running: a Reset clears running while staying in-instance.
-                if (Plugin.Game.World.Map.IsInInstance) Plugin.Game.Leave();
+                DiagnosticLog.Info($"[Multiplayer] Host {who} left -- returning to inn and closing session.");
+                LeavePeerStay();
                 LeaveSessionInternal(notifyOthers: false);
-                SessionEndReason = $"{who} left -- session ended.";
+                SessionEndReason = $"房主 {who} 已解散房间。";
                 LobbyChanged?.Invoke();
                 break;
             }
@@ -405,16 +419,6 @@ public sealed partial class MultiplayerManager
                 RemovePeer(ended.PeerId);
                 break;
             }
-            // Everyone else learns of it from the lobby state broadcast alongside.
-            case KickMessage kick when !IsHost && kick.PeerId == MyPeerId:
-                DiagnosticLog.Info($"[Multiplayer] {(kick.Banned ? "Banned" : "Removed")} from the session by the host.");
-                if (Plugin.Game.World.Map.IsInInstance) Plugin.Game.Leave();
-                LeaveSessionInternal(notifyOthers: false);
-                SessionEndReason = kick.Banned
-                    ? "You were banned from the session by the host."
-                    : "You were removed from the session by the host.";
-                LobbyChanged?.Invoke();
-                break;
             // Only a seated peer can end the run for everyone.
             case ResetRequestMessage req when IsHost && Session.RoleOf(req.PeerId) != null:
                 DiagnosticLog.Info($"[Multiplayer] {Session.NameOf(req.PeerId)} requested a reset.");
@@ -429,8 +433,13 @@ public sealed partial class MultiplayerManager
                 BroadcastRunEnded(returnedToInn: true);
                 break;
             case AnnouncementMessage announcement when PeerInRun:
-                Plugin.Game.World.Announce(NetGuard.Clean(announcement.Text));
+            {
+                if (announcement.TargetRole is { } targetRole && targetRole != MyClaimedRole) break;
+                var text = NetGuard.Clean(announcement.Text);
+                if (announcement.RawChat) Plugin.ChatGui?.Print(text);
+                else Plugin.Game.World.Announce(text);
                 break;
+            }
             // Every IMultiplayerReplayable scenario routes through these two cases.
             case MpMessage genericMsg when !IsHost && genericMsg is IScenarioReplayStateMessage:
                 pendingGenericReplayState = genericMsg;

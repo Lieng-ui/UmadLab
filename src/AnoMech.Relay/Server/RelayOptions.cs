@@ -25,6 +25,7 @@ public sealed record RelayOptions
     // IPv6Any listens dual-stack.
     public IPAddress BindAddress { get; set; } = IPAddress.IPv6Any;
     public int Port { get; set; } = 7890;
+    public string? FixedSessionCode { get; set; }
 
     // Hard cap per session so one room can't be griefed into an unbounded fan-out.
     public int MaxPeersPerSession { get; set; } = 8;

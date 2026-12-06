@@ -23,9 +23,9 @@ public sealed class UmadP3FullScenario : IScenario
     public IPhase Phase => UmadZone.P3;
     // 20293 starts ~30.41s before P3 knockdown ends (matches LimitCut 108.67s - 7.30s - 70.96s).
     public float BgmSecondsAtStart => 30.41f;
-    public float BgmStartDelaySeconds => state?.CountdownSeconds ?? 0f;
+    public float BgmStartDelaySeconds => activeCountdown;
     public bool SupportsSolo => true;
-    public bool SupportsMultiplayer => false;
+    public bool SupportsMultiplayer => true;
     public IReadOnlyList<IScenarioAi> AiStrats => [new UmadP3FullAi()];
     public object SettingsOverrides => settingsWindow.Overrides;
 
@@ -36,6 +36,7 @@ public sealed class UmadP3FullScenario : IScenario
     // 二运黑洞相对 T0 偏移：Earthquake(bh=0.98s) 对应日志 T0+126.71s
     public const float BlackHoleBaseSec = 125.73f;
     public static bool SuppressNextCountdown;
+    private float activeCountdown;
 
     private static readonly (ushort Id, string Key)[] CloneTimelines =
     [
@@ -82,6 +83,9 @@ public sealed class UmadP3FullScenario : IScenario
     {
         Natives.TimelinePreload.Preload(CloneTimelines, "UmadP3Full");
         instanceWorld.Party.LimitBreak.Set(3f);
+        if (Plugin.Game.Mode == SessionMode.Peer)
+            activeCountdown = Math.Clamp(settingsWindow.Overrides.CountdownSeconds, 0f, 15f);
+        ScheduleCountdownLogs(instanceWorld, activeCountdown);
     }
 
     public void OnActionResolved(ActionResolved resolved)
@@ -127,8 +131,9 @@ public sealed class UmadP3FullScenario : IScenario
         party = world.Party;
         var suppressCd = SuppressNextCountdown;
         SuppressNextCountdown = false;
-        var countdown = suppressCd ? 0f : settingsWindow.Overrides.CountdownSeconds;
+        var countdown = suppressCd ? 0f : Math.Clamp(settingsWindow.Overrides.CountdownSeconds, 0f, 15f);
         state = new UmadP3FullState(world, settingsWindow.Overrides, countdown);
+        activeCountdown = state.CountdownSeconds;
         LastState = state;
         fireCrystal = null;
         waterCrystal = null;
@@ -138,8 +143,6 @@ public sealed class UmadP3FullScenario : IScenario
         cleanseCooldown = 0f;
         blackHolePositions = Enumerable.Range(0, 4).Select(GenerateBlackHolePositions).ToArray();
         Array.Clear(blackSparkCooldown);
-
-        ScheduleCountdownLogs();
 
         if (selectedAi is { } idx && idx >= 0 && idx < AiStrats.Count)
             ((IScenarioAi<UmadP3FullState>)AiStrats[idx]).Run(state, world);
@@ -195,16 +198,15 @@ public sealed class UmadP3FullScenario : IScenario
         }
     }
 
-    private void ScheduleCountdownLogs()
+    private static void ScheduleCountdownLogs(SimWorld targetWorld, float countdownSeconds)
     {
-        var cd = state.CountdownSeconds;
-        if (cd <= 0f) return;
-        for (var sec = (int)cd; sec >= 1; sec--)
+        if (countdownSeconds <= 0f) return;
+        for (var sec = (int)countdownSeconds; sec >= 1; sec--)
         {
             var remaining = sec;
-            world.Events.Add(cd - sec, () => Plugin.ChatGui?.Print($"距离战斗开始还有 {remaining} 秒..."));
+            targetWorld.Events.Add(countdownSeconds - sec, () => Plugin.ChatGui?.Print($"[绝妖星 P3] 开怪倒数：{remaining}s"));
         }
-        world.Events.Add(cd, () => Plugin.ChatGui?.Print("战斗开始！"));
+        targetWorld.Events.Add(countdownSeconds, () => Plugin.ChatGui?.Print("[绝妖星 P3] 战斗开始！"));
     }
 
     private void SpawnActors()
@@ -403,7 +405,7 @@ public sealed class UmadP3FullScenario : IScenario
         {
             var remaining = sec;
             if (state.EnableCheatSheet)
-                AtLc(ChargeLc[0] - sec, () => Plugin.ChatGui?.Print($"麻将判定倒数 {remaining} 秒..."));
+                AtLc(ChargeLc[0] - sec, () => world.PrintRoleChat(null, $"麻将判定倒数 {remaining} 秒..."));
         }
 
         for (var k = 0; k < 8; k++)
@@ -507,13 +509,13 @@ public sealed class UmadP3FullScenario : IScenario
         // Hold Chaos centred through waves 1-3 when the Chaos tank is a bot (matching clear logs); release for Wave 4 LookUponSplit
         AtBh(14.0f, () =>
         {
-            if (party.PlayerRole == state.Decisive2ChaosTank) return;
+            if (IsChaosTankHuman()) return;
             chaos?.Follow();
             if (party.Get(state.Decisive2ChaosTank) is { } chaosTank) chaos?.Face(chaosTank);
         });
         AtBh(113.0f, () =>
         {
-            if (party.PlayerRole == state.Decisive2ChaosTank) return;
+            if (IsChaosTankHuman()) return;
             if (party.Get(state.Decisive2ChaosTank) is { } chaosTank) chaos?.Face(chaosTank);
         });
         AtBh(133.5f, () => chaos?.Follow(party.Get(state.Decisive2ChaosTank)));
@@ -785,7 +787,7 @@ public sealed class UmadP3FullScenario : IScenario
         AtBh(bhTime, () => chaos?.Cast(UmadActions.DamningEdict));
         AtBh(bhTime + 6.0f, () =>
         {
-            if (party.PlayerRole == state.Decisive2ChaosTank)
+            if (IsChaosTankHuman())
                 chaos?.Follow(party.Get(state.Decisive2ChaosTank));
             else if (party.Get(state.Decisive2ChaosTank) is { } chaosTank)
                 chaos?.Face(chaosTank);
@@ -1101,98 +1103,101 @@ public sealed class UmadP3FullScenario : IScenario
         return BigBoxGaps[idx];
     }
 
+    private bool IsChaosTankHuman()
+        => party.Get(state.Decisive2ChaosTank) is { } ct && !party.IsBotDriven(ct);
+
+    private bool ShouldPrintCheatSheetFor(PartyRole role)
+        => role == party.PlayerRole || (party.Get(role) is { } member && !party.IsBotDriven(member));
+
     private void PrintLimitCutCheatSheet()
     {
         var gap1 = BigBoxGap(state.SafeHeading(0));
         var dirText = !state.Clockwise ? "顺时针" : "逆时针";
-        var playerIdx = -1;
         for (var i = 0; i < state.Numbers.Count; i++)
         {
-            if (state.Numbers[i] == party.PlayerRole)
-            {
-                playerIdx = i;
-                break;
-            }
+            var role = state.Numbers[i];
+            if (!ShouldPrintCheatSheetFor(role)) continue;
+            world.PrintRoleChat(role, $"[麻将小抄] 1号在 {gap1} 之间，{dirText}（你是 {i + 1} 号，去 {BigBoxGap(state.SafeHeading(i))}）");
         }
-        var selfHint = playerIdx >= 0
-            ? $"（你是 {playerIdx + 1} 号，去 {BigBoxGap(state.SafeHeading(playerIdx))}）"
-            : "";
-        Plugin.ChatGui?.Print($"[麻将小抄] 1号在 {gap1} 之间，{dirText}{selfHint}");
     }
 
-    private void ScheduleTetherShotCountdown(float shotTime, string label)
+    private void ScheduleTetherShotCountdown(PartyRole role, float shotTime, string label)
     {
         for (var sec = 3; sec >= 1; sec--)
         {
             var remaining = sec;
-            AtBh(shotTime - sec, () => Plugin.ChatGui?.Print($"[接线倒数] {label} 判定倒数 {remaining} 秒..."));
+            AtBh(shotTime - sec, () => world.PrintRoleChat(role, $"[接线倒数] {label} 判定倒数 {remaining} 秒..."));
         }
     }
 
     private void ScheduleBlackHolePlayerCallouts()
     {
         if (!state.EnableCheatSheet) return;
-        var seat = Array.IndexOf(state.BuildBlackHolePrioritySeats(), party.PlayerRole);
-        if (seat < 0) return;
-
-        switch (seat)
+        var seats = state.BuildBlackHolePrioritySeats();
+        for (var seat = 0; seat < seats.Length; seat++)
         {
-            case 4:
-                AtBh(21.0f, () => Plugin.ChatGui?.Print("[接线准备] 第1轮第1炮：去接场上唯一的线（攻击1）"));
-                ScheduleTetherShotCountdown(32.27f, "第1轮第1炮");
-                AtBh(29.5f, () => Plugin.ChatGui?.Print("[接线准备] 第1轮第2炮：去接12点顺时针第1根线（攻击1）"));
-                ScheduleTetherShotCountdown(39.33f, "第1轮第2炮");
-                AtBh(51.5f, () => Plugin.ChatGui?.Print("[接线准备] 第2轮第1炮：去接12点顺时针第1根线（攻击1，打完交锁链1）"));
-                ScheduleTetherShotCountdown(62.83f, "第2轮第1炮");
-                break;
-            case 0:
-                AtBh(28.0f, () => Plugin.ChatGui?.Print("[接线准备] 第1轮第2炮：去接12点顺时针第2根线（攻击2）"));
-                ScheduleTetherShotCountdown(39.33f, "第1轮第2炮");
-                AtBh(51.5f, () => Plugin.ChatGui?.Print("[接线准备] 第2轮第1~2炮：去接12点顺时针第2根线（攻击2，两炮后交锁链2）"));
-                ScheduleTetherShotCountdown(62.83f, "第2轮第1炮");
-                ScheduleTetherShotCountdown(67.93f, "第2轮第2炮");
-                break;
-            case 3:
-                AtBh(51.5f, () => Plugin.ChatGui?.Print("[接线准备] 第2轮全程3炮：去接12点顺时针第3根线（攻击3）"));
-                ScheduleTetherShotCountdown(62.83f, "第2轮第1炮");
-                ScheduleTetherShotCountdown(67.93f, "第2轮第2炮");
-                ScheduleTetherShotCountdown(73.03f, "第2轮第3炮");
-                break;
-            case 5:
-                AtBh(59.5f, () => Plugin.ChatGui?.Print("[接力准备] 第2轮第2~3炮：准备从攻击1接手12点顺时针第1根线（锁链1）"));
-                ScheduleTetherShotCountdown(67.93f, "第2轮第2炮");
-                ScheduleTetherShotCountdown(73.03f, "第2轮第3炮");
-                AtBh(85.5f, () => Plugin.ChatGui?.Print("[接线准备] 第3轮第1炮：去接12点顺时针第1根线（锁链1，打完交禁止1）"));
-                ScheduleTetherShotCountdown(97.12f, "第3轮第1炮");
-                break;
-            case 1:
-                AtBh(64.5f, () => Plugin.ChatGui?.Print("[接力准备] 第2轮第3炮：准备从攻击2接手12点顺时针第2根线（锁链2）"));
-                ScheduleTetherShotCountdown(73.03f, "第2轮第3炮");
-                AtBh(85.5f, () => Plugin.ChatGui?.Print("[接线准备] 第3轮第1~2炮：去接12点顺时针第2根线（锁链2，两炮后交禁止2）"));
-                ScheduleTetherShotCountdown(97.12f, "第3轮第1炮");
-                ScheduleTetherShotCountdown(102.22f, "第3轮第2炮");
-                break;
-            case 7:
-                AtBh(85.5f, () => Plugin.ChatGui?.Print("[接线准备] 第3轮全程3炮：去接12点顺时针第3根线（锁链3）"));
-                ScheduleTetherShotCountdown(97.12f, "第3轮第1炮");
-                ScheduleTetherShotCountdown(102.22f, "第3轮第2炮");
-                ScheduleTetherShotCountdown(107.32f, "第3轮第3炮");
-                break;
-            case 6:
-                AtBh(93.5f, () => Plugin.ChatGui?.Print("[接力准备] 第3轮第2~3炮：准备从锁链1接手12点顺时针第1根线（禁止1）"));
-                ScheduleTetherShotCountdown(102.22f, "第3轮第2炮");
-                ScheduleTetherShotCountdown(107.32f, "第3轮第3炮");
-                AtBh(119.5f, () => Plugin.ChatGui?.Print("[接线准备] 第4轮第1炮：去接12点顺时针第1根线（禁止1）"));
-                ScheduleTetherShotCountdown(130.60f, "第4轮第1炮");
-                break;
-            case 2:
-                AtBh(98.5f, () => Plugin.ChatGui?.Print("[接力准备] 第3轮第3炮：准备从锁链2接手12点顺时针第2根线（禁止2）"));
-                ScheduleTetherShotCountdown(107.32f, "第3轮第3炮");
-                AtBh(119.5f, () => Plugin.ChatGui?.Print("[接线准备] 第4轮第1炮：去接12点顺时针第2根线（禁止2）"));
-                ScheduleTetherShotCountdown(130.60f, "第4轮第1炮");
-                AtBh(127.5f, () => Plugin.ChatGui?.Print("[接线准备] 第4轮最后1炮：接最后一根线并带到场边分边（禁止2）"));
-                ScheduleTetherShotCountdown(137.67f, "第4轮最后1炮");
-                break;
+            var role = seats[seat];
+            if (!ShouldPrintCheatSheetFor(role)) continue;
+
+            switch (seat)
+            {
+                case 4:
+                    AtBh(21.0f, () => world.PrintRoleChat(role, "[接线准备] 第1轮第1炮：去接场上唯一的线（攻击1）"));
+                    ScheduleTetherShotCountdown(role, 32.27f, "第1轮第1炮");
+                    AtBh(29.5f, () => world.PrintRoleChat(role, "[接线准备] 第1轮第2炮：去接12点顺时针第1根线（攻击1）"));
+                    ScheduleTetherShotCountdown(role, 39.33f, "第1轮第2炮");
+                    AtBh(51.5f, () => world.PrintRoleChat(role, "[接线准备] 第2轮第1炮：去接12点顺时针第1根线（攻击1，打完交锁链1）"));
+                    ScheduleTetherShotCountdown(role, 62.83f, "第2轮第1炮");
+                    break;
+                case 0:
+                    AtBh(28.0f, () => world.PrintRoleChat(role, "[接线准备] 第1轮第2炮：去接12点顺时针第2根线（攻击2）"));
+                    ScheduleTetherShotCountdown(role, 39.33f, "第1轮第2炮");
+                    AtBh(51.5f, () => world.PrintRoleChat(role, "[接线准备] 第2轮第1~2炮：去接12点顺时针第2根线（攻击2，两炮后交锁链2）"));
+                    ScheduleTetherShotCountdown(role, 62.83f, "第2轮第1炮");
+                    ScheduleTetherShotCountdown(role, 67.93f, "第2轮第2炮");
+                    break;
+                case 3:
+                    AtBh(51.5f, () => world.PrintRoleChat(role, "[接线准备] 第2轮全程3炮：去接12点顺时针第3根线（攻击3）"));
+                    ScheduleTetherShotCountdown(role, 62.83f, "第2轮第1炮");
+                    ScheduleTetherShotCountdown(role, 67.93f, "第2轮第2炮");
+                    ScheduleTetherShotCountdown(role, 73.03f, "第2轮第3炮");
+                    break;
+                case 5:
+                    AtBh(59.5f, () => world.PrintRoleChat(role, "[接力准备] 第2轮第2~3炮：准备从攻击1接手12点顺时针第1根线（锁链1）"));
+                    ScheduleTetherShotCountdown(role, 67.93f, "第2轮第2炮");
+                    ScheduleTetherShotCountdown(role, 73.03f, "第2轮第3炮");
+                    AtBh(85.5f, () => world.PrintRoleChat(role, "[接线准备] 第3轮第1炮：去接12点顺时针第1根线（锁链1，打完交禁止1）"));
+                    ScheduleTetherShotCountdown(role, 97.12f, "第3轮第1炮");
+                    break;
+                case 1:
+                    AtBh(64.5f, () => world.PrintRoleChat(role, "[接力准备] 第2轮第3炮：准备从攻击2接手12点顺时针第2根线（锁链2）"));
+                    ScheduleTetherShotCountdown(role, 73.03f, "第2轮第3炮");
+                    AtBh(85.5f, () => world.PrintRoleChat(role, "[接线准备] 第3轮第1~2炮：去接12点顺时针第2根线（锁链2，两炮后交禁止2）"));
+                    ScheduleTetherShotCountdown(role, 97.12f, "第3轮第1炮");
+                    ScheduleTetherShotCountdown(role, 102.22f, "第3轮第2炮");
+                    break;
+                case 7:
+                    AtBh(85.5f, () => world.PrintRoleChat(role, "[接线准备] 第3轮全程3炮：去接12点顺时针第3根线（锁链3）"));
+                    ScheduleTetherShotCountdown(role, 97.12f, "第3轮第1炮");
+                    ScheduleTetherShotCountdown(role, 102.22f, "第3轮第2炮");
+                    ScheduleTetherShotCountdown(role, 107.32f, "第3轮第3炮");
+                    break;
+                case 6:
+                    AtBh(93.5f, () => world.PrintRoleChat(role, "[接力准备] 第3轮第2~3炮：准备从锁链1接手12点顺时针第1根线（禁止1）"));
+                    ScheduleTetherShotCountdown(role, 102.22f, "第3轮第2炮");
+                    ScheduleTetherShotCountdown(role, 107.32f, "第3轮第3炮");
+                    AtBh(119.5f, () => world.PrintRoleChat(role, "[接线准备] 第4轮第1炮：去接12点顺时针第1根线（禁止1）"));
+                    ScheduleTetherShotCountdown(role, 130.60f, "第4轮第1炮");
+                    break;
+                case 2:
+                    AtBh(98.5f, () => world.PrintRoleChat(role, "[接力准备] 第3轮第3炮：准备从锁链2接手12点顺时针第2根线（禁止2）"));
+                    ScheduleTetherShotCountdown(role, 107.32f, "第3轮第3炮");
+                    AtBh(119.5f, () => world.PrintRoleChat(role, "[接线准备] 第4轮第1炮：去接12点顺时针第2根线（禁止2）"));
+                    ScheduleTetherShotCountdown(role, 130.60f, "第4轮第1炮");
+                    AtBh(127.5f, () => world.PrintRoleChat(role, "[接线准备] 第4轮最后1炮：接最后一根线并带到场边分边（禁止2）"));
+                    ScheduleTetherShotCountdown(role, 137.67f, "第4轮最后1炮");
+                    break;
+            }
         }
     }
 }

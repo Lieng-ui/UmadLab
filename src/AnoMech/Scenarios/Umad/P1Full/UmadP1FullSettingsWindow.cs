@@ -1,3 +1,4 @@
+using System;
 using Dalamud.Bindings.ImGui;
 
 namespace AnoMech.Scenarios.Umad.P1Full;
@@ -16,7 +17,7 @@ public sealed class UmadP1FullSettingsWindow
             SettingsGrid.Row("开怪倒数 (s)");
             SettingsGrid.ItemWidth(180);
             if (ImGui.SliderFloat("##p1full_cd", ref countdown, 0f, 15f, "%.0f s"))
-                Overrides.CountdownSeconds = countdown;
+                Overrides.CountdownSeconds = MathF.Round(countdown);
 
             ImGui.TableNextRow();
             ImGui.TableSetColumnIndex(0);

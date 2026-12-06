@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using AnoMech.Core.Game.Party;
 using AnoMech.Core.Native.Implementations.Interop;
 using AnoMech.Core.Native.Implementations.Pointers;
 using AnoMech.Core.Native.Interfaces;
@@ -177,6 +178,59 @@ internal sealed unsafe class BattleCharaProxy : IBattleCharaProxy
             var obj = Ptr;
             return obj == null ? (byte)0 : obj->Timeline.ModelState;
         }
+    }
+
+    public bool IsWeaponDrawn
+    {
+        get
+        {
+            var obj = Ptr;
+            return obj != null && obj->IsWeaponDrawn;
+        }
+    }
+
+    public PlayerAppearance? CaptureAppearance()
+    {
+        var obj = Ptr;
+        if (obj == null) return null;
+        ref var dd = ref obj->DrawData;
+        var customize = dd.CustomizeData.Data;
+        var eqSpan = dd.EquipmentModelIds;
+        if (eqSpan.Length < 10) return null;
+
+        Span<(ushort Id, byte Variant, byte Stain0, byte Stain1)> equipment = stackalloc (ushort, byte, byte, byte)[10];
+        for (var i = 0; i < 10; i++)
+        {
+            var slot = eqSpan[i];
+            equipment[i] = (slot.Id, slot.Variant, slot.Stain0, slot.Stain1);
+        }
+
+        var mainHand = dd.Weapon(DrawDataContainer.WeaponSlot.MainHand).ModelId.Value;
+        var offHand = dd.Weapon(DrawDataContainer.WeaponSlot.OffHand).ModelId.Value;
+        var glasses = dd.GlassesIds;
+        var glasses0 = glasses.Length > 0 ? glasses[0] : (ushort)0;
+        var glasses1 = glasses.Length > 1 ? glasses[1] : (ushort)0;
+
+        return PlayerAppearance.Encode(
+            customize,
+            equipment,
+            mainHand,
+            offHand,
+            glasses0,
+            glasses1,
+            dd.IsHatHidden,
+            dd.IsWeaponHidden,
+            dd.IsVisorToggled,
+            dd.VieraEarsHidden);
+    }
+
+    public void ApplyAppearanceFlags(bool isWeaponHidden, bool isVisorToggled, bool vieraEarsHidden)
+    {
+        var obj = Ptr;
+        if (obj == null || obj->DrawObject == null) return;
+        if (isWeaponHidden) obj->DrawData.HideWeapons(true);
+        if (isVisorToggled) obj->DrawData.SetVisor(true);
+        if (vieraEarsHidden) obj->DrawData.HideVieraEars(true);
     }
 
     // ── Casting ──────────────────────────────────────────────────────────────

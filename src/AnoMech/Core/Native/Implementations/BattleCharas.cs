@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using AnoMech.Core.Game;
 using AnoMech.Core.Game.Party;
@@ -197,8 +198,11 @@ internal sealed unsafe class BattleCharas : IBattleCharas
         common.ClassJobId = preset.ClassJob;
         common.Position = placement.Position;
         common.Rotation = MathUtil.QuantizeRotation(MathUtil.NormalizeRotation(placement.Rotation));
-        WriteCustomize(ref common.CustomizeData);
-        WriteEquipment(&packet, preset, Plugin.DataManager.GetExcelSheet<Item>());
+        if (preset.Appearance is not { } appearance || !TryWritePlayerAppearance(ref common, appearance))
+        {
+            WriteCustomize(ref common.CustomizeData);
+            WriteEquipment(&packet, preset, Plugin.DataManager.GetExcelSheet<Item>());
+        }
         // SpawnPlayerPacket.Common (+0x20) . _name (+0x232, 32 bytes)
         GameObjectHelper.WriteName((byte*)&packet + 0x20 + 0x232, 32, preset.Name);
 
@@ -216,6 +220,41 @@ internal sealed unsafe class BattleCharas : IBattleCharas
         CharacterManagerHelper.Reserve(idx);
         entityId = id;
         return BattleCharaProxy.ForSlot(idx);
+    }
+
+    private static bool TryWritePlayerAppearance(ref CommonSpawnData common, PlayerAppearance appearance)
+    {
+        Span<byte> buf = stackalloc byte[PlayerAppearance.BinaryLength];
+        if (!appearance.TryDecode(buf)) return false;
+
+        buf.Slice(1, 26).CopyTo(common.CustomizeData.Data);
+
+        var flags = buf[97];
+        var hideHead = (flags & PlayerAppearance.FlagHatHidden) != 0;
+        var eq = common.EquipmentModelIds;
+        var stain2 = common.ModelStain2Ids;
+        for (var i = 0; i < 10; i++)
+        {
+            var offset = 27 + i * 5;
+            if (i == 0 && hideHead)
+            {
+                eq[0] = default;
+                stain2[0] = 0;
+                continue;
+            }
+            var id = BinaryPrimitives.ReadUInt16LittleEndian(buf.Slice(offset, 2));
+            var variant = buf[offset + 2];
+            var stain0 = buf[offset + 3];
+            var secondStain = buf[offset + 4];
+            eq[i] = new LegacyEquipmentModelId { Id = id, Variant = variant, Stain = stain0 };
+            stain2[i] = secondStain;
+        }
+
+        common.MainhandWeaponModel.Value = BinaryPrimitives.ReadUInt64LittleEndian(buf.Slice(77, 8));
+        common.OffhandWeaponModel.Value = BinaryPrimitives.ReadUInt64LittleEndian(buf.Slice(85, 8));
+        common.GlassesIds[0] = BinaryPrimitives.ReadUInt16LittleEndian(buf.Slice(93, 2));
+        common.GlassesIds[1] = BinaryPrimitives.ReadUInt16LittleEndian(buf.Slice(95, 2));
+        return true;
     }
 
     private static void WriteCustomize(ref CustomizeData c)
