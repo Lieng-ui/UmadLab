@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Net.Http;
@@ -21,7 +22,13 @@ public enum EasyTierDownloadState
 // Downloads, SHA256-verifies, and extracts only easytier-core.exe and Packet.dll (v2.6.4) on first use.
 public sealed class EasyTierDownloader : IDisposable
 {
+    private sealed record DownloadSource(string Url, string ExpectedZipSha256, long ExpectedZipBytes);
+
     public const string Version = "v2.6.4";
+    public const string LiteZipFileName = "easytier-windows-x86_64-v2.6.4-lite.zip";
+    public const long ExpectedLiteZipBytes = 9_951_829L;
+    public const string ExpectedLiteZipSha256 = "97F42762AECDD57AFC249D5A52926247B0A1707814665F50CA39B2D516543CC3";
+
     public const long ExpectedZipBytes = 32_657_720L;
     public const long ExpectedExeBytes = 24_395_776L;
     public const long ExpectedPacketDllBytes = 220_032L;
@@ -32,13 +39,25 @@ public sealed class EasyTierDownloader : IDisposable
     private const string UpstreamReleaseUrl =
         "https://github.com/EasyTier/EasyTier/releases/download/v2.6.4/easytier-windows-x86_64-v2.6.4.zip";
 
-    private static readonly string[] MirrorUrls =
+    private static IReadOnlyList<DownloadSource> BuildDownloadSources()
     {
-        "https://gh-proxy.com/" + UpstreamReleaseUrl,
-        "https://hk.gh-proxy.com/" + UpstreamReleaseUrl,
-        "https://ghfast.top/" + UpstreamReleaseUrl,
-        UpstreamReleaseUrl,
-    };
+        var sources = new List<DownloadSource>(5);
+        var appVersion = PluginBuildInfo.Version;
+        if (!string.IsNullOrWhiteSpace(appVersion)
+            && !string.Equals(appVersion, "unknown", StringComparison.OrdinalIgnoreCase))
+        {
+            sources.Add(new DownloadSource(
+                $"https://cdn.jsdelivr.net/gh/Lieng-ui/UmadLab@v{appVersion}/runtime/{LiteZipFileName}",
+                ExpectedLiteZipSha256,
+                ExpectedLiteZipBytes));
+        }
+
+        sources.Add(new DownloadSource("https://gh-proxy.com/" + UpstreamReleaseUrl, ExpectedZipSha256, ExpectedZipBytes));
+        sources.Add(new DownloadSource("https://hk.gh-proxy.com/" + UpstreamReleaseUrl, ExpectedZipSha256, ExpectedZipBytes));
+        sources.Add(new DownloadSource("https://ghfast.top/" + UpstreamReleaseUrl, ExpectedZipSha256, ExpectedZipBytes));
+        sources.Add(new DownloadSource(UpstreamReleaseUrl, ExpectedZipSha256, ExpectedZipBytes));
+        return sources;
+    }
 
     private static readonly TimeSpan MirrorConnectTimeout = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan MirrorTotalTimeout = TimeSpan.FromSeconds(120);
@@ -184,7 +203,7 @@ public sealed class EasyTierDownloader : IDisposable
             Directory.CreateDirectory(InstallDirectory);
             error = null;
 
-            foreach (var mirrorUrl in MirrorUrls)
+            foreach (var source in BuildDownloadSources())
             {
                 ct.ThrowIfCancellationRequested();
                 TryDeleteFile(zipPartPath);
@@ -195,16 +214,16 @@ public sealed class EasyTierDownloader : IDisposable
                 {
                     state = EasyTierDownloadState.Downloading;
                     Interlocked.Exchange(ref downloadedBytes, 0);
-                    Interlocked.Exchange(ref totalBytes, ExpectedZipBytes);
+                    Interlocked.Exchange(ref totalBytes, source.ExpectedZipBytes);
 
-                    DiagnosticLog.Info($"[EasyTier] Downloading {Version} from {mirrorUrl}");
-                    await DownloadWithTimeoutAsync(mirrorUrl, zipPartPath, ct).ConfigureAwait(false);
+                    DiagnosticLog.Info($"[EasyTier] Downloading {Version} from {source.Url}");
+                    await DownloadWithTimeoutAsync(source.Url, zipPartPath, ct).ConfigureAwait(false);
 
                     state = EasyTierDownloadState.Verifying;
                     var zipHash = await ComputeSha256Async(zipPartPath, ct).ConfigureAwait(false);
-                    if (!string.Equals(zipHash, ExpectedZipSha256, StringComparison.OrdinalIgnoreCase))
+                    if (!string.Equals(zipHash, source.ExpectedZipSha256, StringComparison.OrdinalIgnoreCase))
                     {
-                        DiagnosticLog.Warn($"[EasyTier] ZIP checksum mismatch from {mirrorUrl} ({zipHash}); trying next mirror.");
+                        DiagnosticLog.Warn($"[EasyTier] ZIP checksum mismatch from {source.Url} ({zipHash}); trying next mirror.");
                         continue;
                     }
 
@@ -242,7 +261,7 @@ public sealed class EasyTierDownloader : IDisposable
                 }
                 catch (Exception ex)
                 {
-                    DiagnosticLog.Warn($"[EasyTier] Mirror failed ({mirrorUrl}): {ex.Message}");
+                    DiagnosticLog.Warn($"[EasyTier] Mirror failed ({source.Url}): {ex.Message}");
                 }
             }
 

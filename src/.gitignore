@@ -11,3 +11,5 @@ FFXIV-RaidsRewritten-Reference.md
 __pycache__
 /tools/.venv/
 TestResults/
+# 运行时下载的第三方组件（EasyTier 精简包），随发布仓库的 runtime/ 目录分发，不进源码
+/runtime/

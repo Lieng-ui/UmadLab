@@ -328,7 +328,7 @@ internal sealed class MultiplayerUi
             var dlBytes = mp.EasyTierBinary.DownloadedBytes;
             var pct = totalBytes > 0 ? (int)MathF.Round(mp.EasyTierBinary.Progress * 100f) : 0;
             var dlMb = dlBytes / (1024f * 1024f);
-            var totalMb = MathF.Max(totalBytes, EasyTierDownloader.ExpectedZipBytes) / (1024f * 1024f);
+            var totalMb = (totalBytes > 0 ? totalBytes : EasyTierDownloader.ExpectedLiteZipBytes) / (1024f * 1024f);
             ImGui.TextColored(WarnColor, $"● 正在下载 EasyTier 组件... {pct}% ({dlMb:F1} / {totalMb:F1} MB)");
             ImGui.ProgressBar(mp.EasyTierBinary.Progress, new Vector2(220f * scale, 12f * scale), string.Empty);
             ImGui.SameLine();
@@ -362,7 +362,7 @@ internal sealed class MultiplayerUi
         }
         else
         {
-            ImGui.TextColored(MutedColor, "● EasyTier 未下载（首次建房或加入时将自动下载，约 31 MB）");
+            ImGui.TextColored(MutedColor, "● EasyTier 未下载（首次建房或加入时将自动下载，约 10 MB）");
             if (mp.EasyTierBinary.HasInstalledFiles)
             {
                 ImGui.SameLine();

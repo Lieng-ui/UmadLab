@@ -1,11 +1,15 @@
-"""Rebuild repo/pluginmaster.json + repo/UmadLab/latest.zip from a packaged plugin zip.
+"""Rebuild pluginmaster.json + UmadLab/latest.zip from a packaged plugin zip.
 
 Usage:
-    python make_repo.py --base-url https://raw.githubusercontent.com/<user>/<repo>/master
-    python make_repo.py --base-url https://cdn.jsdelivr.net/gh/<user>/<repo>@master
+    python make_repo.py --base-url https://cdn.jsdelivr.net/gh/<user>/<repo>@v1.2.3.4 \
+                        --zip D:\\download\\UmadLab-1.2.3.4-local-YYYYMMDD.zip
 
-The base URL is where repo/ itself will be served from. Downloads are expected at
+The base URL is where the repo is served from; downloads are expected at
 <base-url>/UmadLab/latest.zip.
+
+AssemblyVersion is NOT hardcoded here: it is read from the source project's
+<Version> and cross-checked against the manifest inside the zip, so the manifest,
+the download tag and the packaged binary cannot silently drift apart.
 """
 
 import argparse
@@ -13,11 +17,13 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import time
+import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_ZIP = r"D:\download\UmadLab-0.1.0.0-local-20261126.zip"
+SRC_CSPROJ = r"D:\DSH-Workspace\UmadLab\AnoMech\AnoMech.csproj"
 
 PLUGIN = {
     "Author": "Lieng-ui",
@@ -29,7 +35,6 @@ PLUGIN = {
         " Spawns fake party members and bosses client-side so you can practice raid mechanics without a full party."
     ),
     "InternalName": "UmadLab",
-    "AssemblyVersion": "0.3.2.0",
     "RepoUrl": "https://github.com/Lieng-ui/UmadLab",
     "ApplicableVersion": "any",
     "Tags": ["umad", "ultimate", "practice", "simulator", "kefka"],
@@ -40,12 +45,35 @@ PLUGIN = {
 }
 
 
+def source_version() -> str:
+    text = io.open(SRC_CSPROJ, encoding="utf-8-sig").read()
+    m = re.search(r"<Version>\s*([0-9]+(?:\.[0-9]+)+)\s*</Version>", text)
+    if not m:
+        raise SystemExit(f"<Version> not found in {SRC_CSPROJ}")
+    return m.group(1)
+
+
+def zip_manifest_version(zip_path: str) -> str:
+    with zipfile.ZipFile(zip_path) as f:
+        data = json.loads(f.read("UmadLab.json").decode("utf-8"))
+    return str(data.get("AssemblyVersion", ""))
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--base-url", required=True, help="https URL that serves the repo/ directory")
+    ap.add_argument("--base-url", required=True, help="https URL that serves the repo directory")
     ap.add_argument("--zip", required=True, help="packaged plugin zip to publish as latest.zip (must be explicit - the old DEFAULT_ZIP was a stale 0.1.0.0 package)")
+    ap.add_argument("--version", default=None, help="override version; defaults to the source <Version>")
     ap.add_argument("--min-dalamud", default="15.0.3.4")
     args = ap.parse_args()
+
+    version = args.version or source_version()
+    inside = zip_manifest_version(args.zip)
+    if inside != version:
+        raise SystemExit(
+            f"version mismatch: pluginmaster would say {version} but the zip's "
+            f"UmadLab.json says {inside}. Rebuild the package."
+        )
 
     payload_dir = os.path.join(HERE, "UmadLab")
     os.makedirs(payload_dir, exist_ok=True)
@@ -58,6 +86,7 @@ def main() -> None:
     download = args.base_url.rstrip("/") + "/UmadLab/latest.zip"
 
     entry = dict(PLUGIN)
+    entry["AssemblyVersion"] = version
     entry["MinimumDalamudVersion"] = args.min_dalamud
     entry["DownloadLinkInstall"] = download
     entry["DownloadLinkUpdate"] = download
@@ -69,6 +98,7 @@ def main() -> None:
         json.dumps([entry], ensure_ascii=False, indent=2) + "\n"
     )
 
+    print("version    :", version, "(zip manifest matches)")
     print("latest.zip :", latest, "{:,} B".format(os.path.getsize(latest)))
     print("sha256     :", digest)
     print("download   :", download)

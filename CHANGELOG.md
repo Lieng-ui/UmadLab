@@ -5,6 +5,17 @@
 
 ---
 
+## 0.3.2.1 — 2026-12-07
+
+<!-- 待补充：本版更新说明由维护者手写。
+内部提交摘要（仅供参考，确认对外措辞后删除本注释）：
+联机组件 EasyTier 改为走 CDN 首选源 —— 优先从
+https://cdn.jsdelivr.net/gh/Lieng-ui/UmadLab@v<当前版本>/runtime/easytier-windows-x86_64-v2.6.4-lite.zip
+下载 9.5 MB 精简包（只含 easytier-core.exe + Packet.dll），失败再回退 gh-proxy 三个镜像与 GitHub；
+版本锁定 v2.6.4 并做 SHA256 校验。多人界面有相应调整。 -->
+
+- 待补充
+
 ## 0.3.2.0 — 2026-12-06
 
 - 优化联机宽带问题
