@@ -7,18 +7,7 @@
 
 ## 0.3.0.0 — 2026-12-06
 
-<!-- 待补充：本版更新说明由维护者手写。
-内部提交摘要（仅供参考，确认对外措辞后删除本注释）：
-多人联机系统重写 —— 中继协议 RelayWire 重构、房间机制（RelayRooms）、局域网房间发现
-（LanRoomDiscovery）、内嵌中继（EmbeddedRelay）、MultiplayerManager 拆分为多个分部
-（Chain/ReadyCheck/VisualSync/HostSnapshot/PeerSnapshot/Stream/Tick）、包录制/回放/过滤。
-新增准备确认窗口、队友外观与注视同步（PlayerAppearance、SyncTeammateAppearance/LookAt）、
-队伍预设（PartyPresets）。界面：多人面板、队伍面板、场景面板、设置网格改版。
-各阶段场景调整；武士状态处理修复。
-⚠ 注意：中继密码（TokenForRelay）机制已移除，UseCustomRelay 默认改为 true，
-ActiveRelayUrl 不再回落到默认中继 —— 老用户此前填过的中继地址/密码设置会失效。 -->
-
-- 待补充
+- 已支持联机
 
 ## 0.2.4.0 — 2026-12-05
 
