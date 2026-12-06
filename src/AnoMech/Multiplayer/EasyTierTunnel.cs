@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Net.Security;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -31,10 +32,18 @@ public sealed class EasyTierTunnel : IDisposable
     private const string UptimeHeartbeatUrl = "https://info.qtet.cn/uptime/api/status-page/heartbeat/easytier";
     private const string HostVirtualIp = "10.126.126.1";
 
-    private static readonly TimeSpan UptimeQueryTimeout = TimeSpan.FromMilliseconds(2500);
+    private static readonly TimeSpan UptimeQueryTimeout = TimeSpan.FromMilliseconds(2000);
+    private const int LocalProbeTimeoutMs = 1000;
     private static readonly TimeSpan HostReadyWaitTimeout = TimeSpan.FromMilliseconds(4500);
-    private static readonly TimeSpan PeerReadyWaitTimeout = TimeSpan.FromMilliseconds(8500);
-    private static readonly TimeSpan PeerPostConnectDhcpGrace = TimeSpan.FromMilliseconds(2500);
+    private static readonly TimeSpan PeerReadyWaitTimeout = TimeSpan.FromMilliseconds(10000);
+    private static readonly TimeSpan PeerPostConnectDhcpGrace = TimeSpan.FromMilliseconds(6500);
+
+    private static readonly string[] DefaultComplementaryFallback =
+    {
+        "wss://et.chinokou.cn",
+        "tcp://183.230.36.171:11010",
+        "tcp://225284.xyz:11010",
+    };
 
     private static readonly Regex NodeUriRegex = new(
         @"(?:tcp|udp|ws|wss|wg|quic|faketcp)://[A-Za-z0-9.\-]+(?::\d{1,5})?(?:/[A-Za-z0-9._~\-/]*)?",
@@ -197,9 +206,12 @@ public sealed class EasyTierTunnel : IDisposable
             }
 
             if (!dhcpTask.IsCompleted)
-                DiagnosticLog.Warn("[EasyTier] Peer tunnel did not observe DHCP lease yet; proceeding with relay connect retries.");
-            else
-                DiagnosticLog.Info("[EasyTier] Peer tunnel DHCP lease acquired; virtual link ready.");
+            {
+                throw new InvalidOperationException(peerTask.IsCompleted
+                    ? "未找到该房间（房主可能已解散或房间码已过期）。"
+                    : "无法连接 EasyTier 中继节点，请检查网络后重试。");
+            }
+            DiagnosticLog.Info("[EasyTier] Peer tunnel DHCP lease acquired; virtual link ready.");
 
             var url = $"ws://127.0.0.1:{localForwardPort}";
             roomCode = code.Encode();
@@ -256,9 +268,17 @@ public sealed class EasyTierTunnel : IDisposable
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
+        var udpPort = AllocateFreeUdpPort();
+        var tcpPort = AllocateFreeTcpPort();
         startInfo.ArgumentList.Add("--no-tun");
         startInfo.ArgumentList.Add("--use-smoltcp");
-        startInfo.ArgumentList.Add("--no-listener");
+        startInfo.ArgumentList.Add("-l");
+        startInfo.ArgumentList.Add($"udp://0.0.0.0:{udpPort}");
+        startInfo.ArgumentList.Add("-l");
+        startInfo.ArgumentList.Add($"tcp://0.0.0.0:{tcpPort}");
+        startInfo.ArgumentList.Add("--bind-device");
+        startInfo.ArgumentList.Add("false");
+        startInfo.ArgumentList.Add("--latency-first");
         startInfo.ArgumentList.Add("--rpc-portal");
         startInfo.ArgumentList.Add("0");
         return startInfo;
@@ -306,17 +326,32 @@ public sealed class EasyTierTunnel : IDisposable
                 if (string.IsNullOrWhiteSpace(line)) continue;
                 handle.RecordLine(line, isError);
 
-                if (line.Contains("new peer connection added", StringComparison.OrdinalIgnoreCase))
+                if (line.Contains("new peer connection added", StringComparison.OrdinalIgnoreCase)
+                    || line.Contains("reconn result: Some(Ok(", StringComparison.OrdinalIgnoreCase))
                     handle.PeerConnectedSource.TrySetResult();
                 if (line.Contains("dhcp ip changed", StringComparison.OrdinalIgnoreCase))
                     handle.DhcpReadySource.TrySetResult();
 
-                if (isError || line.Contains(" ERROR ", StringComparison.Ordinal))
+                var isTracingInfo = line.Contains(" INFO ", StringComparison.Ordinal);
+                var isTracingWarn = line.Contains(" WARN ", StringComparison.Ordinal);
+                var isTracingError = line.Contains(" ERROR ", StringComparison.Ordinal);
+                var isStructured = isTracingInfo
+                                   || isTracingWarn
+                                   || isTracingError
+                                   || line.Contains(" DEBUG ", StringComparison.Ordinal)
+                                   || line.Contains(" TRACE ", StringComparison.Ordinal);
+
+                if (isTracingError || (isError && !isStructured))
+                {
                     DiagnosticLog.Warn($"[EasyTier] {line}");
+                }
                 else if (line.Contains("new peer connection added", StringComparison.OrdinalIgnoreCase)
                          || line.Contains("dhcp ip changed", StringComparison.OrdinalIgnoreCase)
+                         || line.Contains("reconn_tasks done", StringComparison.OrdinalIgnoreCase)
                          || line.Contains("listener port mapping", StringComparison.OrdinalIgnoreCase))
+                {
                     DiagnosticLog.Info($"[EasyTier] {line}");
+                }
             }
         }
         catch
@@ -360,9 +395,37 @@ public sealed class EasyTierTunnel : IDisposable
         return port;
     }
 
+    private static int AllocateFreeTcpPort()
+    {
+        using var listener = new TcpListener(IPAddress.Any, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        return port;
+    }
+
+    private static int AllocateFreeUdpPort()
+    {
+        using var udp = new UdpClient(0);
+        return ((IPEndPoint)udp.Client.LocalEndPoint!).Port;
+    }
+
+    private sealed record RelayCandidate(string Uri, string Meta, int UptimePing, bool PreferUnthrottled, bool IsCrossBorder);
+
     private static async Task<IReadOnlyList<string>> ResolveRelayNodesAsync(CancellationToken ct)
     {
-        var fallback = EasyTierRoomCode.BuiltinNodes.Take(3).ToArray();
+        var candidateMap = new Dictionary<string, RelayCandidate>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var builtin in EasyTierRoomCode.BuiltinNodes)
+        {
+            candidateMap[builtin] = new RelayCandidate(
+                builtin,
+                builtin,
+                UptimePing: 500,
+                PreferUnthrottled: !builtin.Contains("kivotos", StringComparison.OrdinalIgnoreCase),
+                IsCrossBorder: IsCrossBorderNode(builtin, builtin));
+        }
+
         try
         {
             using var queryCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -411,7 +474,6 @@ public sealed class EasyTierTunnel : IDisposable
                 }
             }
 
-            var candidates = new List<(string Uri, int Ping, bool IsBuiltin, bool PreferUnthrottled)>();
             if (heartbeatDoc.RootElement.TryGetProperty("heartbeatList", out var hbList) && hbList.ValueKind == JsonValueKind.Object)
             {
                 foreach (var prop in hbList.EnumerateObject())
@@ -426,36 +488,144 @@ public sealed class EasyTierTunnel : IDisposable
                     var ping = latest.TryGetProperty("ping", out var pingProp) && pingProp.TryGetInt32(out var p) ? p : int.MaxValue;
                     if (status != 1 || ping <= 0) continue;
 
-                    var isBuiltin = Array.Exists(
-                        EasyTierRoomCode.BuiltinNodes,
-                        b => string.Equals(b, info.Uri, StringComparison.OrdinalIgnoreCase));
                     var preferUnthrottled = !info.Meta.Contains("限速", StringComparison.OrdinalIgnoreCase);
-                    candidates.Add((info.Uri, ping, isBuiltin, preferUnthrottled));
+                    var crossBorder = IsCrossBorderNode(info.Uri, info.Meta);
+                    candidateMap[info.Uri] = new RelayCandidate(info.Uri, info.Meta, ping, preferUnthrottled, crossBorder);
                 }
             }
-
-            if (candidates.Count == 0) return fallback;
-
-            var selected = new List<string>(3);
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var item in candidates
-                         .OrderByDescending(c => c.IsBuiltin)
-                         .ThenByDescending(c => c.PreferUnthrottled)
-                         .ThenBy(c => c.Ping))
-            {
-                if (seen.Add(item.Uri))
-                {
-                    selected.Add(item.Uri);
-                    if (selected.Count >= 3) break;
-                }
-            }
-
-            return selected.Count > 0 ? selected : fallback;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            return fallback;
+            // Keep built-in candidates and still probe them locally.
         }
+
+        var probeTasks = candidateMap.Values
+            .Select(async c => (Candidate: c, LocalMs: await ProbeLocalTcpLatencyMsAsync(c.Uri, ct).ConfigureAwait(false)))
+            .ToArray();
+        var probed = await Task.WhenAll(probeTasks).ConfigureAwait(false);
+
+        var reachable = probed
+            .Where(x => x.LocalMs.HasValue)
+            .Select(x => (x.Candidate, LocalMs: x.LocalMs, RankMs: ComputeRankScoreMs(x.Candidate, x.LocalMs!.Value)))
+            .OrderByDescending(x => x.Candidate.PreferUnthrottled)
+            .ThenBy(x => x.RankMs)
+            .ToList();
+
+        if (reachable.Count == 0)
+            return DefaultComplementaryFallback;
+
+        var selected = new List<(string Uri, int LocalMs, int RankMs)>(3);
+        var seenUris = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenHosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void TryAdd((RelayCandidate Candidate, int? LocalMs, int RankMs) item)
+        {
+            if (selected.Count >= 3 || !item.LocalMs.HasValue || !seenUris.Add(item.Candidate.Uri))
+                return;
+            selected.Add((item.Candidate.Uri, item.LocalMs.Value, item.RankMs));
+            if (Uri.TryCreate(item.Candidate.Uri, UriKind.Absolute, out var u))
+                seenHosts.Add(u.Host);
+        }
+
+        // Slot 1: Best cross-border / global-accelerated node (helps mixed CN + HK/Macau rooms).
+        var crossBorderBest = reachable
+            .Where(x => x.Candidate.IsCrossBorder)
+            .OrderBy(x => x.RankMs)
+            .FirstOrDefault();
+        if (crossBorderBest.Candidate != null)
+            TryAdd(crossBorderBest);
+
+        // Slot 2: Lowest local-RTT unthrottled node not yet selected.
+        foreach (var item in reachable)
+        {
+            if (selected.Count >= 2) break;
+            if (!item.Candidate.PreferUnthrottled) continue;
+            TryAdd(item);
+        }
+
+        // Slot 3: Next lowest local-RTT node on a distinct host (prefers unthrottled).
+        foreach (var item in reachable)
+        {
+            if (selected.Count >= 3) break;
+            if (Uri.TryCreate(item.Candidate.Uri, UriKind.Absolute, out var u) && seenHosts.Contains(u.Host))
+                continue;
+            TryAdd(item);
+        }
+
+        // Fill remaining slots from any reachable node if < 3 distinct hosts responded.
+        foreach (var item in reachable)
+        {
+            if (selected.Count >= 3) break;
+            TryAdd(item);
+        }
+
+        if (selected.Count == 0)
+            return DefaultComplementaryFallback;
+
+        DiagnosticLog.Info(
+            $"[EasyTier] Selected relay nodes: {string.Join(", ", selected.Select(s => s.RankMs != s.LocalMs ? $"{s.Uri} ({s.LocalMs}ms, rank={s.RankMs}ms)" : $"{s.Uri} ({s.LocalMs}ms)"))}");
+        return selected.Select(s => s.Uri).ToArray();
+    }
+
+    private static int ComputeRankScoreMs(RelayCandidate candidate, int localMs)
+    {
+        // Local accelerators/transparent proxies often ACK TCP SYN in <= 6ms locally regardless
+        // of real WAN distance. Use uptime ping as a floor to avoid ranking slow proxied nodes #1.
+        if (candidate.Uri.StartsWith("tcp://", StringComparison.OrdinalIgnoreCase) && localMs <= 6)
+            return Math.Max(localMs, Math.Clamp(candidate.UptimePing, 40, 250));
+        return localMs;
+    }
+
+    private static async Task<int?> ProbeLocalTcpLatencyMsAsync(string uri, CancellationToken ct)
+    {
+        if (!Uri.TryCreate(uri, UriKind.Absolute, out var parsed)) return null;
+        var scheme = parsed.Scheme.ToLowerInvariant();
+        if (scheme is not ("tcp" or "ws" or "wss")) return null;
+
+        var port = parsed.Port > 0
+            ? parsed.Port
+            : scheme == "wss" ? 443 : scheme == "ws" ? 80 : 11010;
+
+        try
+        {
+            using var probeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            probeCts.CancelAfter(LocalProbeTimeoutMs);
+
+            var addresses = await Dns.GetHostAddressesAsync(parsed.Host, probeCts.Token).ConfigureAwait(false);
+            var targetIp = addresses.FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork)
+                           ?? addresses.FirstOrDefault();
+            if (targetIp == null) return null;
+
+            using var tcp = new TcpClient(targetIp.AddressFamily);
+            var sw = Stopwatch.StartNew();
+            await tcp.ConnectAsync(targetIp, port, probeCts.Token).ConfigureAwait(false);
+            if (scheme == "wss")
+            {
+                await using var ssl = new SslStream(tcp.GetStream(), leaveInnerStreamOpen: true);
+                await ssl.AuthenticateAsClientAsync(
+                    new SslClientAuthenticationOptions { TargetHost = parsed.Host },
+                    probeCts.Token).ConfigureAwait(false);
+            }
+            sw.Stop();
+            return (int)Math.Max(1, sw.ElapsedMilliseconds);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static bool IsCrossBorderNode(string uri, string meta)
+    {
+        if (uri.Contains("chinokou.cn", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        return meta.Contains("edgeone", StringComparison.OrdinalIgnoreCase)
+               || meta.Contains("anycast", StringComparison.OrdinalIgnoreCase)
+               || meta.Contains("跨网", StringComparison.Ordinal)
+               || meta.Contains("bgp", StringComparison.OrdinalIgnoreCase)
+               || meta.Contains("香港", StringComparison.Ordinal)
+               || meta.Contains("hk", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsRestrictedOrIpv6Node(string meta, string uri)

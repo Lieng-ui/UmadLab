@@ -196,7 +196,9 @@ internal sealed class MultiplayerUi
                 else
                 {
                     selfColor = GoodColor;
-                    selfTooltip = "本机当前在线";
+                    selfTooltip = !mp.IsHost && mp.GetPeerStatus(peerId)?.LatencyMs is { } selfMs
+                        ? $"本机当前在线（延迟 {selfMs:F0}ms）"
+                        : "本机当前在线";
                 }
                 ImGui.TextColored(selfColor, "●");
                 if (ImGui.IsItemHovered())
@@ -228,6 +230,13 @@ internal sealed class MultiplayerUi
 
             if (mismatched && ImGui.IsItemHovered())
                 PartyPanelWindow.DrawVersionMismatchTooltip(mp, peerId);
+
+            if (!isHostRow && !stale && mp.GetPeerStatus(peerId)?.LatencyMs is { } pingMs)
+            {
+                ImGui.SameLine();
+                var pingColor = pingMs < 100f ? MutedColor : pingMs <= 300f ? WarnColor : BadColor;
+                ImGui.TextColored(pingColor, $"{pingMs:F0}ms");
+            }
 
             ImGui.PopID();
         }

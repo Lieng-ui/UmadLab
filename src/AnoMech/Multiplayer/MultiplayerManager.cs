@@ -210,6 +210,8 @@ public sealed partial class MultiplayerManager : IDisposable
     public EasyTierTunnel EasyTier { get; } = new();
     public MultiplayerTransport ActiveTransport { get; private set; }
     private CancellationTokenSource? easyTierStartCts;
+    private long easyTierJoinStartedMs;
+    private const long EasyTierJoinNoHostTimeoutMs = 12000;
     public bool IsEasyTierBusy => easyTierStartCts != null;
     public string? EasyTierStatusMessage { get; private set; }
     public string? EasyTierError { get; internal set; }
@@ -537,6 +539,7 @@ public sealed partial class MultiplayerManager : IDisposable
                         && Configuration.OriginOf(RelayUrl) == Configuration.OriginOf(relayUrl);
         LeaveSessionInternal(notifyOthers: !rejoining, preserveEasyTier: preserveEasyTier);
         ActiveTransport = transport;
+        easyTierJoinStartedMs = transport == MultiplayerTransport.EasyTier ? NowMs : 0;
         joinRedirected = redirected;
         ConnectionError = null;
         peerSecret = RelayWire.RelayCredential(Plugin.Config.EnsurePeerSecret(), relayUrl);
@@ -679,6 +682,7 @@ public sealed partial class MultiplayerManager : IDisposable
 
         if (!preserveEasyTier)
             ActiveTransport = MultiplayerTransport.None;
+        easyTierJoinStartedMs = 0;
 
         running = false;
         IsHost = false;

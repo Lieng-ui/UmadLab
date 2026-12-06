@@ -342,7 +342,7 @@ internal sealed class PeerProxy(IBattleCharaProxy inner, PeerSeat seat) : IBattl
     {
         if (Seat != PeerSeat.LocalPlayer) return;
         ownStatuses = Fill(statuses);
-        WriteStatuses(inner.Health, inner.Mana, Math.Max(hostShield, shield), "own");
+        WriteStatuses(inner.Health, inner.Mana, Math.Max(hostShield, shield));
     }
 
     // The host's statuses for our seat, with its health already on our scale.
@@ -350,14 +350,14 @@ internal sealed class PeerProxy(IBattleCharaProxy inner, PeerSeat seat) : IBattl
     {
         hostStatuses = Fill(statuses);
         hostShield = shield;
-        WriteStatuses(health, mana, shield, "host");
+        WriteStatuses(health, mana, shield);
     }
 
     // The host's keep their slots. One of ours fills its own slot, or the next free one, unless
     // the host shows it too; a status our press reports to the host (mitigation, Sprint) is shown
     // from there, as the server's answer to the press, so the host's damage checks and every
     // client agree on it.
-    private unsafe void WriteStatuses(uint health, uint mana, byte shield, string source)
+    private void WriteStatuses(uint health, uint mana, byte shield)
     {
         var combined = hostStatuses.ToArray();
         for (var i = 0; i < ownStatuses.Length; i++)
@@ -368,25 +368,6 @@ internal sealed class PeerProxy(IBattleCharaProxy inner, PeerSeat seat) : IBattl
             var slot = combined[i].StatusId == 0 ? i : Array.FindIndex(combined, s => s.StatusId == 0);
             if (slot >= 0) combined[slot] = own;
         }
-
-        if (Seat == PeerSeat.LocalPlayer && PlayerJob.Current == JobId.Samurai)
-        {
-            var am = ActionManager.Instance();
-            var adjBefore = am != null ? am->GetAdjustedActionId(7867) : 0;
-            inner.ReceiveStatusList(combined, health, mana, shield);
-            var adjAfter = am != null ? am->GetAdjustedActionId(7867) : 0;
-            var sb = new StringBuilder();
-            for (var i = 0; i < combined.Length; i++)
-            {
-                var c = combined[i];
-                if (c.StatusId == 0) continue;
-                if (sb.Length > 0) sb.Append(',');
-                sb.Append($"{i}:{c.StatusId}(p={c.Param},r={c.RemainingTime:F1},src=0x{c.SourceEntityId:X})");
-            }
-            DiagnosticLog.Info($"[sam-diag peer-statuses] source={source} adj7867={adjBefore}->{adjAfter} hp={health} combined=[{sb}]");
-            return;
-        }
-
         inner.ReceiveStatusList(combined, health, mana, shield);
     }
 

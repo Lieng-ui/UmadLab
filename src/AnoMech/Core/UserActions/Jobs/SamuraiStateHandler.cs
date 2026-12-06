@@ -32,13 +32,6 @@ internal sealed unsafe class SamuraiStateHandler : IUserActionHandler
         bool viaMeikyo = gainer && !comboOk && meikyo;   // Meikyo waives the combo requirement
 
         int before = GetLocalStatusParam(1233);
-        var diagIai = actionId is 7487 or 7488 or 7489 or 36965 or 36966 or 25781 or 25782;
-        uint adjBefore = 0;
-        if (diagIai)
-        {
-            var amBefore = ActionManager.Instance();
-            if (amBefore != null) adjBefore = amBefore->GetAdjustedActionId(7867);
-        }
 
         {
             using var edit = JobGaugeEdit.Begin();
@@ -105,13 +98,6 @@ internal sealed unsafe class SamuraiStateHandler : IUserActionHandler
             }
         }
 
-        if (diagIai)
-        {
-            var amAfter = ActionManager.Instance();
-            var adjAfter = amAfter != null ? amAfter->GetAdjustedActionId(7867) : 0;
-            DiagnosticLog.Info($"[sam-diag onaction] action=0x{actionId:X} adj7867={adjBefore}->{adjAfter} sim3856={player?.HasStatus(3856) == true}");
-        }
-
         int after = GetLocalStatusParam(1233);
         if (meikyo || viaMeikyo || gainer || actionId == 7499)
         {
@@ -119,51 +105,6 @@ internal sealed unsafe class SamuraiStateHandler : IUserActionHandler
                 $"[umadenc meikyo] action=0x{actionId:X} combo={comboOk} viaMeikyo={viaMeikyo} " +
                 $"stacksBefore={before} stacksAfter={after} call={++meikyoCalls}");
         }
-    }
-
-    private uint lastAdj7867;
-
-    public void OnScenarioStart() => lastAdj7867 = 0;
-
-    public void OnTick(float deltaSeconds)
-    {
-        if (PlayerJob.Current != JobId.Samurai) { lastAdj7867 = 0; return; }
-        var am = ActionManager.Instance();
-        if (am == null) return;
-        var adj = am->GetAdjustedActionId(7867);
-        if (adj == lastAdj7867) return;
-        var prev = lastAdj7867;
-        lastAdj7867 = adj;
-
-        var mode = Plugin.Game?.Mode?.ToString() ?? "None";
-        var jgm = JobGaugeManager.Instance();
-        byte sen = jgm != null ? (byte)jgm->Samurai.SenFlags : (byte)0;
-        byte kaeshi = jgm != null ? (byte)jgm->Samurai.Kaeshi : (byte)0;
-        byte med = jgm != null ? jgm->Samurai.MeditationStacks : (byte)0;
-        var sim3856 = Plugin.Game?.Player?.HasStatus(3856) == true;
-        var bc = (BattleChara*)(Plugin.ObjectTable.LocalPlayer?.Address ?? 0);
-        var ps = UIState.Instance();
-        var bcLvl = bc != null ? bc->Level : (byte)0;
-        var curLvl = ps != null ? ps->PlayerState.CurrentLevel : (short)0;
-        var syncLvl = ps != null ? ps->PlayerState.SyncedLevel : (short)0;
-        DiagnosticLog.Info(
-            $"[sam-diag adj7867] {prev} -> {adj} mode={mode} sen={sen} kaeshi={kaeshi} med={med} sim3856={sim3856} " +
-            $"lvl={bcLvl}/{curLvl}/{syncLvl} statuses=[{DumpLiveStatuses(bc)}]");
-    }
-
-    private static string DumpLiveStatuses(BattleChara* bc)
-    {
-        if (bc == null) return "null";
-        var sb = new StringBuilder();
-        var statuses = bc->StatusManager.Status;
-        for (var i = 0; i < statuses.Length && i < 60; i++)
-        {
-            var s = statuses[i];
-            if (s.StatusId == 0) continue;
-            if (sb.Length > 0) sb.Append(',');
-            sb.Append($"{i}:{s.StatusId}(p={s.Param},r={s.RemainingTime:F1},src=0x{s.SourceObject.ObjectId:X})");
-        }
-        return sb.ToString();
     }
 
     private static int meikyoCalls;

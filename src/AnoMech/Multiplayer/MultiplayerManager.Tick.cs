@@ -155,9 +155,23 @@ public sealed partial class MultiplayerManager
         DrainPendingMessages();
         TickReconnect();
         EnforceReadyCheckConnection();
+        CheckEasyTierJoinHandshakeTimeout();
 
         if (relay is { IsConnected: true } && !TickLink(deltaSeconds)) return;
         TickRun(deltaSeconds);
+    }
+
+    private void CheckEasyTierJoinHandshakeTimeout()
+    {
+        if (IsHost || everHeardFromHost || ActiveTransport != MultiplayerTransport.EasyTier)
+            return;
+        if (easyTierJoinStartedMs <= 0 || (NowMs - easyTierJoinStartedMs) <= EasyTierJoinNoHostTimeoutMs)
+            return;
+
+        DiagnosticLog.Warn("[EasyTier] Peer joined virtual network but received no response from host within timeout.");
+        LeaveSessionInternal(notifyOthers: false);
+        SessionEndReason = "未收到房主响应（房主可能已解散或房间码已过期）。";
+        LobbyChanged?.Invoke();
     }
 
     // What needs the link up: the Hello until it's answered, the ping cycle and the liveness it
