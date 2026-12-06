@@ -25,6 +25,8 @@ https://cdn.jsdelivr.net/gh/Lieng-ui/UmadLab@master/pluginmaster.json
 3. 在 **第三方仓库 / Third party repos** 里粘贴上面的地址
 4. 保存，打开 `/xlplugins`，搜索 `UmadLab` 安装
 
+## 联机（可选）
+占位
 
 ## 联动宝宝椅（可选）
 详见BV1k91VzkE6q
