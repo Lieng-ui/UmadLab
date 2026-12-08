@@ -18,11 +18,11 @@
     "IsHide": false,
     "IsTestingExclusive": false,
     "DownloadCount": 0,
-    "AssemblyVersion": "0.3.2.2",
+    "AssemblyVersion": "0.3.2.3",
     "MinimumDalamudVersion": "15.0.3.4",
-    "DownloadLinkInstall": "https://cdn.jsdelivr.net/gh/Lieng-ui/UmadLab@v0.3.2.2/UmadLab/latest.zip",
-    "DownloadLinkUpdate": "https://cdn.jsdelivr.net/gh/Lieng-ui/UmadLab@v0.3.2.2/UmadLab/latest.zip",
-    "DownloadLinkTesting": "https://cdn.jsdelivr.net/gh/Lieng-ui/UmadLab@v0.3.2.2/UmadLab/latest.zip",
-    "LastUpdate": 1796575745
+    "DownloadLinkInstall": "https://cdn.jsdelivr.net/gh/Lieng-ui/UmadLab@v0.3.2.3/UmadLab/latest.zip",
+    "DownloadLinkUpdate": "https://cdn.jsdelivr.net/gh/Lieng-ui/UmadLab@v0.3.2.3/UmadLab/latest.zip",
+    "DownloadLinkTesting": "https://cdn.jsdelivr.net/gh/Lieng-ui/UmadLab@v0.3.2.3/UmadLab/latest.zip",
+    "LastUpdate": 1796707683
   }
 ]

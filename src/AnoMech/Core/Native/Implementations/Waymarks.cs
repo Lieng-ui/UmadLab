@@ -31,6 +31,16 @@ internal sealed unsafe class Waymarks : IWaymarks
         Receive(&packet);
     }
 
+    public int? ActiveCount()
+    {
+        var controller = MarkingController.Instance();
+        if (controller == null) return null;
+        var count = 0;
+        foreach (ref readonly var marker in controller->FieldMarkers)
+            if (marker.Active) count++;
+        return count;
+    }
+
     private static bool Receive(FieldMarkerPresetPacket* packet)
     {
         var controller = MarkingController.Instance();

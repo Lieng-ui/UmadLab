@@ -1163,7 +1163,9 @@ public unsafe class MainWindow : Window, IDisposable
     // Endpoint answered. The label spells the state out so the colour is only a fast hint.
     private static void DrawBridgeStatus()
     {
-        var enabled = Plugin.Config?.EnableActBridge ?? false;
+        var mpSuppressed = AnoMech.Core.Game.ActLogBridge.SuppressedByMultiplayer;
+        var configured = Plugin.Config?.EnableActBridge ?? false;
+        var enabled = configured && !mpSuppressed;
         var connected = enabled && AnoMech.Core.Game.ActLogBridge.IsConnected;
         var color = !enabled
             ? new Vector4(0.55f, 0.55f, 0.55f, 1f)
@@ -1180,7 +1182,11 @@ public unsafe class MainWindow : Window, IDisposable
 
         if (!ImGui.IsItemHovered()) return;
         ImGui.BeginTooltip();
-        if (!enabled)
+        if (mpSuppressed)
+            ImGui.TextUnformatted(configured
+                ? "联机模式下暂不适配宝宝椅桥接，已自动禁用（退出房间后自动恢复）。"
+                : "联机模式下暂不适配宝宝椅桥接，不可用。");
+        else if (!enabled)
             ImGui.TextUnformatted("在设置里勾选「宝宝椅桥接 (Endpoint)」即可启用。");
         else if (connected)
             ImGui.TextUnformatted($"已连通 Triggernometry，已发送 {AnoMech.Core.Game.ActLogBridge.SentCount} 行。");

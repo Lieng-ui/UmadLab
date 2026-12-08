@@ -11,4 +11,5 @@ public interface IWaymarks
     // MarkingController isn't available.
     bool Place(IReadOnlyList<(WaymarkSlot Slot, Vector3 Position)> markers);
     void ClearAll();
+    int? ActiveCount() => null;
 }

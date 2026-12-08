@@ -50,17 +50,22 @@ public class ConfigWindow : Window, IDisposable
         if (ImGui.Button("打开日志目录"))
             Plugin.LogManager.OpenLogsFolder();
 
-        var actBridge = configuration.EnableActBridge;
-        if (ImGui.Checkbox("宝宝椅桥接 (Endpoint)", ref actBridge))
+        var mpActive = Plugin.Multiplayer.InSession;
+        var actBridge = !mpActive && configuration.EnableActBridge;
+        ImGui.BeginDisabled(mpActive);
+        if (ImGui.Checkbox("宝宝椅桥接 (Endpoint)", ref actBridge) && !mpActive)
         {
             configuration.EnableActBridge = actBridge;
             configuration.Save();
             if (actBridge) ActLogBridge.Start();
             else ActLogBridge.Stop();
         }
-        if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("通过 Triggernometry 自带 Endpoint 转发模拟日志。");
-        if (configuration.EnableActBridge)
+        ImGui.EndDisabled();
+        if (mpActive && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip("联机模式下暂不适配宝宝椅桥接，已自动禁用（退出房间后自动恢复）。");
+        else if (!mpActive && ImGui.IsItemHovered())
+            ImGui.SetTooltip("通过 Triggernometry 自带 Endpoint 转发模拟日志。\n建议关闭bby中“开场自动应用标准场地标点”/一切act自动标点功能，避免与ulab内置标点功能冲突");
+        if (!mpActive && configuration.EnableActBridge)
         {
             ImGui.SameLine();
             var status = ActLogBridge.IsConnected ? "已连通" : "等待 Endpoint";

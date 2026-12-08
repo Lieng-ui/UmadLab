@@ -30,7 +30,8 @@ public static class ActLogBridge
     private static volatile bool connected;
     private static long sentCount;
 
-    public static bool Enabled => Plugin.Config?.EnableActBridge ?? false;
+    public static bool SuppressedByMultiplayer => Plugin.Multiplayer?.InSession ?? false;
+    public static bool Enabled => (Plugin.Config?.EnableActBridge ?? false) && !SuppressedByMultiplayer;
     public static bool IsConnected => connected;
     public static long SentCount => Interlocked.Read(ref sentCount);
 
@@ -99,6 +100,7 @@ public static class ActLogBridge
             if (!Enabled)
             {
                 connected = false;
+                if (SuppressedByMultiplayer) ClearPendingQueue();
                 Signal.WaitOne(500);
                 continue;
             }
@@ -135,6 +137,11 @@ public static class ActLogBridge
         }
     }
 
+    private static void ClearPendingQueue()
+    {
+        while (Queue.TryDequeue(out _)) { }
+    }
+
     private static string F2(float v) => v.ToString("F2", Inv);
     private static string F3(float v) => v.ToString("F3", Inv);
     private static string F4(float v) => v.ToString("F4", Inv);
@@ -142,6 +149,7 @@ public static class ActLogBridge
     public static void EmitZoneEnter(uint territoryId, string zoneName)
     {
         if (!Enabled) return;
+        ClearPendingQueue();
         var safeName = string.IsNullOrEmpty(zoneName) ? "妖星乱舞绝境战" : zoneName;
         Enqueue($"ChangeZone 01:{territoryId:X4}:{safeName}");
         Enqueue($"ChatLog 00:0038::zone {territoryId}");
