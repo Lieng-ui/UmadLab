@@ -129,10 +129,10 @@ public abstract class SimCharacter : ISimObject, IPositioned
     public Vector3? MoveDestination => Motion.Destination;
 
     // An AI order; a mechanic that takes control uses ForceFollow. A null or dead target releases it.
-    public void Follow(SimCharacter? target = null, float speed = 6f)
+    public void Follow(SimCharacter? target = null, float speed = 6f, float extraRange = 0f, float chaseSlack = 0.05f)
     {
         if (MovementLocked && target.IsAlive()) return;
-        Motion.Follow(target, speed);
+        Motion.Follow(target, speed, extraRange, chaseSlack);
     }
 
     // Forced movement says what the mechanic does; the motion sends what retail shows for this kind

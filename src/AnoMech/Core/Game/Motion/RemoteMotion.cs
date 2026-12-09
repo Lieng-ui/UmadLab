@@ -151,7 +151,7 @@ internal sealed class RemoteMotion(Func<IBattleCharaProxy?> proxy, Coordinates c
     public override void Stop() { }
 
     // A strat walking its bots: the person in this seat is playing, not being driven.
-    public override void Follow(SimCharacter? target, float speed) { }
+    public override void Follow(SimCharacter? target, float speed, float extraRange = 0f, float chaseSlack = 0.05f) { }
 
     // Sent on a change only; ForceFollow is re-issued every tick.
     private void ForceFollow(SimCharacter? target, float speed)

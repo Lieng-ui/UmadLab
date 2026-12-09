@@ -89,9 +89,9 @@ internal sealed class PlayerMotion : CharacterMotion, INavigated
     }
 
     // Releasing always applies: it only ever hands control back.
-    public override void Follow(SimCharacter? target, float speed)
+    public override void Follow(SimCharacter? target, float speed, float extraRange = 0f, float chaseSlack = 0.05f)
     {
-        if (target is null || DebugBotControl.Enabled) navigator.Follow(target, speed, forced: false);
+        if (target is null || DebugBotControl.Enabled) navigator.Follow(target, speed, forced: false, extraRange, chaseSlack);
     }
 
     // The client walks the follow itself at its own speed; the next resend carries a new target.

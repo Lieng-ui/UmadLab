@@ -47,6 +47,8 @@ internal sealed class Navigator(INavigated walker)
     private bool followForced;
     private bool followWalking;
     private float followCooldown;
+    private float followExtraRange;
+    private float followChaseSlack = FollowArrivalSlack;
 
     private SimTether? interceptTether;
     private float interceptMargin = 3f;   // park this many yards short of either tether endpoint
@@ -66,18 +68,22 @@ internal sealed class Navigator(INavigated walker)
 
     // forced: the mechanic itself is taking control (UMAD P1's Confusion), as opposed to a
     // strat walking a bot to its spot. A null or dead target releases the follow.
-    public void Follow(SimCharacter? target, float sp, bool forced)
+    public void Follow(SimCharacter? target, float sp, bool forced, float extraRange = 0f, float chaseSlack = FollowArrivalSlack)
     {
         if (!target.IsAlive())
         {
             followTarget = null;
             followForced = false;
+            followExtraRange = 0f;
+            followChaseSlack = FollowArrivalSlack;
             Stop();
             return;
         }
         followTarget = target;
         followForced = forced;
         followCooldown = 0f;
+        followExtraRange = MathF.Max(0f, extraRange);
+        followChaseSlack = MathF.Max(FollowArrivalSlack, chaseSlack);
         interceptTether = null;
         speed = MathF.Max(0f, sp);
     }
@@ -237,6 +243,8 @@ internal sealed class Navigator(INavigated walker)
             followTarget = null;
             followForced = false;
             followCooldown = 0f;
+            followExtraRange = 0f;
+            followChaseSlack = FollowArrivalSlack;
             Stop();
             return;
         }
@@ -251,10 +259,12 @@ internal sealed class Navigator(INavigated walker)
 
         var position = walker.Position;
         var target = followTarget.Position;
-        var stopDist = walker.HitboxRadius + followTarget.HitboxRadius;
-        var reach = stopDist + FollowArrivalSlack;
+        var stopDist = walker.HitboxRadius + followTarget.HitboxRadius + followExtraRange;
         var away = new Vector2(position.X - target.X, position.Z - target.Z);
-        if (away.LengthSquared() <= reach * reach)
+        var distSq = away.LengthSquared();
+        var activeSlack = (IsMoving || followWalking) ? FollowArrivalSlack : followChaseSlack;
+        var reach = stopDist + activeSlack;
+        if (distSq <= reach * reach)
         {
             // Start the cooldown only on the frame we actually arrive (were walking the follow;
             // the walk may already have stopped itself on the edge point).
@@ -267,7 +277,7 @@ internal sealed class Navigator(INavigated walker)
         {
             // Walk to the hitbox edge, not the centre: the model is aimed ahead along the path
             // (ModelSync.LeadSeconds), so a centre destination would carry it inside.
-            var edge = away.LengthSquared() > 1e-6f ? Vector2.Normalize(away) * stopDist : Vector2.Zero;
+            var edge = distSq > 1e-6f ? Vector2.Normalize(away) * stopDist : Vector2.Zero;
             followWalking = true;
             internalReissue = true;
             SetDestination(new Vector3(target.X + edge.X, target.Y, target.Z + edge.Y), speed, null, followForced);
@@ -296,6 +306,8 @@ internal sealed class Navigator(INavigated walker)
         followTarget = null;
         followForced = false;
         followCooldown = 0f;
+        followExtraRange = 0f;
+        followChaseSlack = FollowArrivalSlack;
         faceTarget = null;
         Stop();
     }

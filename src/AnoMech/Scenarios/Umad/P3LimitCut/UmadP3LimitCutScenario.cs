@@ -83,8 +83,8 @@ public sealed class UmadP3LimitCutScenario : IMultiplayerReplayable
 
         world.Events.Add(1.0f, () =>
         {
-            state.Objects.Chaos?.Follow(party.Get(PartyRole.MainTank));
-            state.Objects.Exdeath?.Follow(party.Get(PartyRole.OffTank));
+            state.Objects.Chaos?.Follow(party.Get(PartyRole.MainTank), extraRange: 2.0f, chaseSlack: 0.6f);
+            state.Objects.Exdeath?.Follow(party.Get(PartyRole.OffTank), extraRange: 2.0f, chaseSlack: 0.6f);
         });
         foreach (var at in ChaosAutoAt)
             world.Events.Add(at, () => state.Objects.Chaos?.Cast(UmadActions.ChaosAutoAttack, party.Get(PartyRole.MainTank)));
@@ -112,7 +112,7 @@ public sealed class UmadP3LimitCutScenario : IMultiplayerReplayable
             world.Events.Add(CloneAppearAt[k], () => CloneAppear(clone));
         }
         world.Events.Add(14.799f, ChaosLands);
-        world.Events.Add(17.56f, () => state.Objects.Exdeath?.Follow(party.Get(PartyRole.OffTank)));
+        world.Events.Add(17.56f, () => state.Objects.Exdeath?.Follow(party.Get(PartyRole.OffTank), extraRange: 2.0f, chaseSlack: 0.6f));
         world.Events.Add(NumbersAt, AttachNumbers);
         world.Events.Add(20.934f, () => windCrystal?.Despawn());
         world.Events.Add(21.379f, () =>
@@ -130,7 +130,7 @@ public sealed class UmadP3LimitCutScenario : IMultiplayerReplayable
         world.Events.Add(33.49f, () => state.Objects.Exdeath?.Cast(ActionId.ThunderIII_Cast, animationLock: 3.1f));
         world.Events.Add(38.57f, ResolveThunder);
         world.Events.Add(41.60f, ResolveThunder);
-        world.Events.Add(42.10f, () => state.Objects.Exdeath?.Follow(party.Get(PartyRole.OffTank)));
+        world.Events.Add(42.10f, () => state.Objects.Exdeath?.Follow(party.Get(PartyRole.OffTank), extraRange: 2.0f, chaseSlack: 0.6f));
         world.Events.Add(43.30f, () =>
         {
             state.Objects.Chaos?.Follow();
@@ -144,8 +144,8 @@ public sealed class UmadP3LimitCutScenario : IMultiplayerReplayable
         world.Events.Add(46.49f, ResolveDecisiveBattle);
         world.Events.Add(46.69f, () =>
         {
-            state.Objects.Chaos?.Follow(party.Get(PartyRole.MainTank));
-            state.Objects.Exdeath?.Follow(party.Get(PartyRole.OffTank));
+            state.Objects.Chaos?.Follow(party.Get(PartyRole.MainTank), extraRange: 2.0f, chaseSlack: 0.6f);
+            state.Objects.Exdeath?.Follow(party.Get(PartyRole.OffTank), extraRange: 2.0f, chaseSlack: 0.6f);
         });
         world.Events.Add(50.581f, () => state.Objects.Kefka?.PlayActionTimeline(ActionTimelineId.WarpEnd));
         world.Events.Add(50.746f, () =>
@@ -298,7 +298,7 @@ public sealed class UmadP3LimitCutScenario : IMultiplayerReplayable
     {
         if (state.Objects.Chaos is not { } chaos) return;
         chaos.SetPosition(new Placement(umbraImpact, chaos.Rotation));
-        chaos.Follow(party.Get(PartyRole.MainTank));
+        chaos.Follow(party.Get(PartyRole.MainTank), extraRange: 2.0f, chaseSlack: 0.6f);
     }
 
     private void PlaceClone(int k)

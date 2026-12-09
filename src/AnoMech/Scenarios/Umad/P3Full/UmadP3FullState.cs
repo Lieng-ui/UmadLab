@@ -28,6 +28,8 @@ public sealed class UmadP3FullState
     public float CountdownSeconds { get; }
     public float ChaosKillDelayAfterBigBangSec { get; }
     public float ExdeathKillDelayAfterChaosSec { get; }
+    public float BossFollowStopOffset { get; }
+    public float BossFollowChaseOffset { get; }
     public bool EnableCheatSheet { get; }
     public BlackHoleTetherPriority TetherPriority { get; }
     public P3TankTargetBoss Decisive1MtBoss { get; }
@@ -107,6 +109,8 @@ public sealed class UmadP3FullState
         CountdownSeconds = countdownSeconds;
         ChaosKillDelayAfterBigBangSec = Math.Clamp(overrides.ChaosKillDelayAfterBigBangSec, 5.0f, 25.0f);
         ExdeathKillDelayAfterChaosSec = Math.Clamp(overrides.ExdeathKillDelayAfterChaosSec, 2.0f, 9.5f);
+        BossFollowStopOffset = UmadP3FullStateOverrides.ClampBossFollowStopOffset(overrides.BossFollowStopOffset);
+        BossFollowChaseOffset = MathF.Max(BossFollowStopOffset, UmadP3FullStateOverrides.ClampBossFollowChaseOffset(overrides.BossFollowChaseOffset));
         EnableCheatSheet = overrides.EnableCheatSheet;
         TetherPriority = overrides.TetherPriority == BlackHoleTetherPriority.Random
             ? rng.NextObj(

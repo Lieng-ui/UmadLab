@@ -34,7 +34,7 @@ internal abstract class CharacterMotion
     public abstract void TurnTo(float rotation);
     public abstract void Face(Vector3 target);
     public abstract void MoveTo(Vector3 target, float speed, float? finalRotation);
-    public abstract void Follow(SimCharacter? target, float speed);
+    public abstract void Follow(SimCharacter? target, float speed, float extraRange = 0f, float chaseSlack = 0.05f);
     public abstract void Intercept(SimTether? tether, float margin);
 
     // Ends the ordered walk; a forced move in flight carries on.

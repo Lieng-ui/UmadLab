@@ -64,7 +64,7 @@ public sealed class UmadP3FullAi : IScenarioAi<UmadP3FullState>
         world.Events.Add(cd + T0 + LcBase + 50.9f, () => TankOntoExdeath(state.Thunder3FirstTank));
         ai.Move(cd + T0 + LcBase + 56.15f, () => SwapPostLcThunderTanks(state.Thunder3FirstTank, state.Thunder3SecondTank), arrivalTime: cd + T0 + LcBase + 58.4f);
         SchedulePostLcThunderClearance(cd + T0 + LcBase + 53.8f, cd + T0 + LcBase + 56.15f, cd + T0 + LcBase + 59.5f, state.Thunder3FirstTank, state.Thunder3SecondTank);
-        blackHoleAi.RunAt(state.BlackHole, world, cd + T0 + UmadP3FullScenario.BlackHoleBaseSec, state.BuildBlackHolePrioritySeats(), state.Decisive2ChaosTank, state.Decisive2ExdeathTank);
+        blackHoleAi.RunAt(state.BlackHole, world, cd + T0 + UmadP3FullScenario.BlackHoleBaseSec, state.BuildBlackHolePrioritySeats(), state.Decisive2ChaosTank, state.Decisive2ExdeathTank, state.BossFollowStopOffset);
     }
 
     private static Vector2 Flat(Vector3 v) => new(v.X, v.Z);
@@ -100,8 +100,8 @@ public sealed class UmadP3FullAi : IScenarioAi<UmadP3FullState>
     private IAiMove BowelsCenterSpots()
     {
         var coords = new Vector2?[8];
-        coords[(int)state.Decisive1ChaosTank] = new Vector2(4.8f, -0.4f);
-        coords[(int)state.Decisive1ExdeathTank] = new Vector2(-5.0f, 0.4f);
+        coords[(int)state.Decisive1ChaosTank] = new Vector2(MathF.Min(4.8f + state.BossFollowStopOffset, 10.5f), -0.4f);
+        coords[(int)state.Decisive1ExdeathTank] = new Vector2(-MathF.Min(5.0f + state.BossFollowStopOffset, 9.5f), 0.4f);
         coords[(int)PartyRole.RegenHealer] = new Vector2(2.0f, 2.0f);
         coords[(int)PartyRole.ShieldHealer] = new Vector2(-2.0f, 2.0f);
         coords[(int)PartyRole.MeleeDpsA] = new Vector2(-2.5f, -2.5f);
@@ -115,7 +115,7 @@ public sealed class UmadP3FullAi : IScenarioAi<UmadP3FullState>
     {
         var coords = BuildCheeseDebuffCoords();
         coords[(int)state.Decisive1ChaosTank] = OnCircle2(SpotHeading(state.FireSpot), 15.8f);
-        coords[(int)state.Decisive1ExdeathTank] = OnCircle2(SpotHeading(state.WaterSpot), 17.5f);
+        coords[(int)state.Decisive1ExdeathTank] = OnCircle2(SpotHeading(state.WaterSpot), MathF.Min(17.5f + state.BossFollowStopOffset, 18.8f));
         return AiMove.Create(coords).NaturalOrder();
     }
 
@@ -220,8 +220,8 @@ public sealed class UmadP3FullAi : IScenarioAi<UmadP3FullState>
     private IAiMove PreLimitCutStackSpots()
     {
         var coords = new Vector2?[8];
-        coords[(int)state.Decisive1ChaosTank] = OnCircle2(Hold, 14.5f) - OnCircle2(Hold + MathF.PI / 2f, 1.5f);
-        coords[(int)state.Decisive1ExdeathTank] = OnCircle2(Hold, 17.2f) + OnCircle2(Hold + MathF.PI / 2f, 1.8f);
+        coords[(int)state.Decisive1ChaosTank] = OnCircle2(Hold, MathF.Min(14.5f + state.BossFollowStopOffset, 17.5f)) - OnCircle2(Hold + MathF.PI / 2f, 1.5f);
+        coords[(int)state.Decisive1ExdeathTank] = OnCircle2(Hold, MathF.Min(17.2f + state.BossFollowStopOffset, 18.8f)) + OnCircle2(Hold + MathF.PI / 2f, 1.8f);
         for (var slot = 2; slot < 8; slot++)
             coords[slot] = VacuumStackSpot(slot);
         return AiMove.Create(coords).NaturalOrder();

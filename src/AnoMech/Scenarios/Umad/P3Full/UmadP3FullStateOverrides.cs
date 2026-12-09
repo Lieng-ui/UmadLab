@@ -1,3 +1,5 @@
+using System;
+
 namespace AnoMech.Scenarios.Umad.P3Full;
 
 public enum BlackHoleTetherPriority
@@ -38,6 +40,13 @@ public enum P3TankLbUser
 
 public sealed class UmadP3FullStateOverrides
 {
+    public const float DefaultBossFollowStopOffset = 2.0f;
+    public const float MinBossFollowStopOffset = 0.0f;
+    public const float MaxBossFollowStopOffset = 4.0f;
+    public const float DefaultBossFollowChaseOffset = 2.6f;
+    public const float MinBossFollowChaseOffset = 0.6f;
+    public const float MaxBossFollowChaseOffset = 4.6f;
+
     public float CountdownSeconds { get; set; } = 5.0f;
     public bool? FireFirst { get; set; }
     public bool? LongitudinalFirst { get; set; }
@@ -56,6 +65,8 @@ public sealed class UmadP3FullStateOverrides
     public P3TankLbUser TankLbUser { get; set; } = P3TankLbUser.Mt;
     public float ChaosKillDelayAfterBigBangSec { get; set; } = 12.5f;
     public float ExdeathKillDelayAfterChaosSec { get; set; } = 6.0f;
+    public float BossFollowStopOffset { get; set; } = DefaultBossFollowStopOffset;
+    public float BossFollowChaseOffset { get; set; } = DefaultBossFollowChaseOffset;
     public bool EnableCheatSheet { get; set; } = true;
 
     public void SetDecisive1MtBoss(P3TankTargetBoss boss)
@@ -105,5 +116,29 @@ public sealed class UmadP3FullStateOverrides
         Thunder4Solo = P3ThunderSoloTank.St;
         Thunder5Swap = P3ThunderSwapOrder.StThenMt;
         TankLbUser = P3TankLbUser.Mt;
+    }
+
+    public static float ClampBossFollowStopOffset(float value)
+        => Math.Clamp(MathF.Round(value * 10f) / 10f, MinBossFollowStopOffset, MaxBossFollowStopOffset);
+
+    public static float ClampBossFollowChaseOffset(float value)
+        => Math.Clamp(MathF.Round(value * 10f) / 10f, MinBossFollowChaseOffset, MaxBossFollowChaseOffset);
+
+    public void SetBossFollowStopOffset(float value)
+    {
+        BossFollowStopOffset = ClampBossFollowStopOffset(value);
+        BossFollowChaseOffset = MathF.Max(BossFollowChaseOffset, BossFollowStopOffset);
+    }
+
+    public void SetBossFollowChaseOffset(float value)
+    {
+        BossFollowChaseOffset = ClampBossFollowChaseOffset(value);
+        BossFollowStopOffset = MathF.Min(BossFollowStopOffset, BossFollowChaseOffset);
+    }
+
+    public void ResetBossFollowDefaults()
+    {
+        BossFollowStopOffset = DefaultBossFollowStopOffset;
+        BossFollowChaseOffset = DefaultBossFollowChaseOffset;
     }
 }

@@ -297,8 +297,8 @@ public sealed class UmadP3FullScenario : IScenario
         AtCombat(3.14f, ResolveDecisiveBattle);
         AtCombat(3.40f, () =>
         {
-            chaos?.Follow(party.Get(state.Decisive1ChaosTank));
-            exdeath?.Follow(party.Get(state.Decisive1ExdeathTank));
+            BossFollow(chaos, party.Get(state.Decisive1ChaosTank));
+            BossFollow(exdeath, party.Get(state.Decisive1ExdeathTank));
         });
         AtCombat(4.36f, () => kefka?.Cast(ActionId.KefkaRest, animationLock: 2.1f));
 
@@ -337,7 +337,7 @@ public sealed class UmadP3FullScenario : IScenario
         AtCombat(45.85f, () => exdeath?.Cast(ActionId.ThunderIII_Cast, animationLock: 3.1f));
         AtCombat(50.92f, () => ResolveThunderTb(requireSwap: false));
         AtCombat(53.95f, () => ResolveThunderTb(requireSwap: false));
-        AtCombat(54.50f, () => exdeath?.Follow(party.Get(state.Decisive1ExdeathTank)));
+        AtCombat(54.50f, () => BossFollow(exdeath, party.Get(state.Decisive1ExdeathTank)));
 
         AtCombat(58.68f, () => kefka?.Cast(ActionId.KefkaTransform, animationLock: 3.1f));
         AtCombat(62.73f, () =>
@@ -359,7 +359,7 @@ public sealed class UmadP3FullScenario : IScenario
             AtCombat(64.50f, () => chaos?.CastFromHelper(UmadActions.ImplosionShockwave, at: implosionFrom.AddToRotation(rotAdj)));
             AtCombat(66.50f, () => chaos?.CastFromHelper(UmadActions.ImplosionShockwave, at: implosionFrom.AddToRotation(rotAdj + MathF.PI / 2f)));
         }
-        AtCombat(67.20f, () => chaos?.Follow(party.Get(state.Decisive1ChaosTank)));
+        AtCombat(67.20f, () => BossFollow(chaos, party.Get(state.Decisive1ChaosTank)));
 
         AtCombat(68.66f, () => ResolveElementDebuffs(isShort: false));
         AtCombat(69.68f, () => ResolveElementCrystal(isShort: false));
@@ -389,7 +389,7 @@ public sealed class UmadP3FullScenario : IScenario
         }
 
         AtLc(14.799f, ChaosLands);
-        AtLc(17.56f, () => exdeath?.Follow(party.Get(state.Decisive1ExdeathTank)));
+        AtLc(17.56f, () => BossFollow(exdeath, party.Get(state.Decisive1ExdeathTank)));
         AtLc(18.83f, AttachNumbers);
         AtLc(20.934f, () => windCrystal?.Despawn());
         AtLc(21.379f, () =>
@@ -419,7 +419,7 @@ public sealed class UmadP3FullScenario : IScenario
         AtLc(33.49f, () => exdeath?.Cast(ActionId.ThunderIII_Cast, animationLock: 3.1f));
         AtLc(38.57f, () => ResolveThunderTb(requireSwap: true));
         AtLc(41.60f, () => ResolveThunderTb(requireSwap: true));
-        AtLc(42.10f, () => exdeath?.Follow(party.Get(state.Decisive1ExdeathTank)));
+        AtLc(42.10f, () => BossFollow(exdeath, party.Get(state.Decisive1ExdeathTank)));
 
         AtLc(43.30f, () =>
         {
@@ -434,8 +434,8 @@ public sealed class UmadP3FullScenario : IScenario
         AtLc(46.49f, ResolveDecisiveBattle);
         AtLc(46.69f, () =>
         {
-            chaos?.Follow(party.Get(state.Decisive2ChaosTank));
-            exdeath?.Follow(party.Get(state.Decisive2ExdeathTank));
+            BossFollow(chaos, party.Get(state.Decisive2ChaosTank));
+            BossFollow(exdeath, party.Get(state.Decisive2ExdeathTank));
         });
         AtLc(50.581f, () => kefka?.PlayActionTimeline(ActionTimelineId.WarpEnd));
         AtLc(50.746f, () =>
@@ -445,7 +445,7 @@ public sealed class UmadP3FullScenario : IScenario
         });
         AtLc(55.83f, () => ResolveThunderTb(requireSwap: true));
         AtLc(58.86f, () => ResolveThunderTb(requireSwap: true));
-        AtLc(59.40f, () => exdeath?.Follow(party.Get(state.Decisive2ExdeathTank)));
+        AtLc(59.40f, () => BossFollow(exdeath, party.Get(state.Decisive2ExdeathTank)));
     }
 
     private void ScheduleBlackHoleAndStomp()
@@ -518,7 +518,7 @@ public sealed class UmadP3FullScenario : IScenario
             if (IsChaosTankHuman()) return;
             if (party.Get(state.Decisive2ChaosTank) is { } chaosTank) chaos?.Face(chaosTank);
         });
-        AtBh(133.5f, () => chaos?.Follow(party.Get(state.Decisive2ChaosTank)));
+        AtBh(133.5f, () => BossFollow(chaos, party.Get(state.Decisive2ChaosTank)));
 
         // Chaos autos & casts during Black Hole + Stomp-a-Mole
         foreach (var at in new[]
@@ -788,7 +788,7 @@ public sealed class UmadP3FullScenario : IScenario
         AtBh(bhTime + 6.0f, () =>
         {
             if (IsChaosTankHuman())
-                chaos?.Follow(party.Get(state.Decisive2ChaosTank));
+                BossFollow(chaos, party.Get(state.Decisive2ChaosTank));
             else if (party.Get(state.Decisive2ChaosTank) is { } chaosTank)
                 chaos?.Face(chaosTank);
         });
@@ -799,7 +799,7 @@ public sealed class UmadP3FullScenario : IScenario
         AtBh(bhTime - 0.2f, () => exdeath?.Follow());
         AtBh(bhTime, () => ResolveThunderTb(requireSwap));
         AtBh(bhTime + 3.0f, () => ResolveThunderTb(requireSwap));
-        AtBh(bhTime + 3.5f, () => exdeath?.Follow(party.Get(state.Decisive2ExdeathTank)));
+        AtBh(bhTime + 3.5f, () => BossFollow(exdeath, party.Get(state.Decisive2ExdeathTank)));
     }
 
     private void ScheduleSlapAttack(float bhTime, int slapIndex, int kefkaIndex, int row)
@@ -1028,7 +1028,21 @@ public sealed class UmadP3FullScenario : IScenario
     {
         if (chaos is null) return;
         chaos.SetPosition(new Placement(umbraImpact, chaos.Rotation));
-        chaos.Follow(party.Get(state.Decisive1ChaosTank));
+        BossFollow(chaos, party.Get(state.Decisive1ChaosTank));
+    }
+
+    private void BossFollow(SimEnemy? boss, SimCharacter? target)
+    {
+        if (boss is null) return;
+        if (target is null)
+        {
+            boss.Follow();
+            return;
+        }
+        var stopOffset = UmadP3FullStateOverrides.ClampBossFollowStopOffset(settingsWindow.Overrides.BossFollowStopOffset);
+        var chaseOffset = UmadP3FullStateOverrides.ClampBossFollowChaseOffset(settingsWindow.Overrides.BossFollowChaseOffset);
+        var chaseSlack = MathF.Max(0.05f, chaseOffset - stopOffset);
+        boss.Follow(target, extraRange: stopOffset, chaseSlack: chaseSlack);
     }
 
     private void PlaceClone(int k)

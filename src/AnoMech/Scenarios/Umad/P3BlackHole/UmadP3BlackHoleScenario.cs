@@ -221,7 +221,7 @@ public sealed class UmadP3BlackHoleScenario : IMultiplayerReplayable
         world.Events.Add(offset - 0.5f, () => enemy?.Follow());
         world.Events.Add(offset - 0.5f, () => enemy?.Face(state.EdictTargets.Get(0)));
         world.Events.Add(offset, () => enemy?.Cast(UmadActions.DamningEdict));
-        world.Events.Add(offset + 6, () => enemy?.Follow(party.Get(PartyRole.MainTank)));
+        world.Events.Add(offset + 6, () => enemy?.Follow(party.Get(PartyRole.MainTank), extraRange: 2.0f, chaseSlack: 0.6f));
     }
     
     private void Run_Chaos_4000414D()
@@ -230,7 +230,7 @@ public sealed class UmadP3BlackHoleScenario : IMultiplayerReplayable
         state.ScenarioObjects.Chaos = chaos_4000414D;
         world.Events.Add(0.1f, () => chaos_4000414D?.AddStatus(StatusId.EpicVillain));
         world.Events.Add(0.98f, () => chaos_4000414D?.Cast(ActionId.Earthquake, animationLock: 3.1f));
-        world.Events.Add(1f, () => chaos_4000414D?.Follow(party.Get(PartyRole.MainTank)));
+        world.Events.Add(1f, () => chaos_4000414D?.Follow(party.Get(PartyRole.MainTank), extraRange: 2.0f, chaseSlack: 0.6f));
         world.Events.Add(12.07f, () => chaos_4000414D?.Cast(UmadActions.ChaosAutoAttack, party.Get(PartyRole.MainTank)));
         world.Events.Add(15.09f, () => chaos_4000414D?.Cast(UmadActions.ChaosAutoAttack, party.Get(PartyRole.MainTank)));
         world.Events.Add(18.13f, () => chaos_4000414D?.Cast(UmadActions.ChaosAutoAttack, party.Get(PartyRole.MainTank)));
@@ -283,7 +283,7 @@ public sealed class UmadP3BlackHoleScenario : IMultiplayerReplayable
         world.Events.Add(time - 0.2f, () => exdeath?.Follow());
         world.Events.Add(time, () => exdeath?.CastFromHelper(UmadActions.ThunderIII, party.Find.Closest(exdeath.Position)));
         world.Events.Add(time + 3f, () => exdeath?.CastFromHelper(UmadActions.ThunderIII, party.Find.Closest(exdeath.Position)));
-        world.Events.Add(time + 3.5f, () => exdeath?.Follow(party.Get(PartyRole.OffTank)));
+        world.Events.Add(time + 3.5f, () => exdeath?.Follow(party.Get(PartyRole.OffTank), extraRange: 2.0f, chaseSlack: 0.6f));
     }
 
     private void Run_Exdeath_4000414C()
@@ -291,7 +291,7 @@ public sealed class UmadP3BlackHoleScenario : IMultiplayerReplayable
         SimEnemy? exdeath_4000414C = world.SpawnEnemy(new EnemySpawnConfig(BNpcBaseId: BNpcBaseId.Exdeath, NameId: BNpcNameId.Exdeath, Level: 100, Targetable: true, EnemyList: EnemyListMode.Always, Visibility: SpawnVisibility.Visible, LayoutId: BNpcLayoutId.Exdeath, Placement: new Placement(new Vector3(8.000f, 0.000f, 0.000f), 0.000f)));
         state.ScenarioObjects.Exdeath = exdeath_4000414C;
         world.Events.Add(0.1f, () => exdeath_4000414C?.AddStatus(StatusId.FatedVillain));
-        world.Events.Add(1f, () => exdeath_4000414C?.Follow(party.Get(PartyRole.OffTank)));
+        world.Events.Add(1f, () => exdeath_4000414C?.Follow(party.Get(PartyRole.OffTank), extraRange: 2.0f, chaseSlack: 0.6f));
         world.Events.Add(12.07f, () => exdeath_4000414C?.Cast(UmadActions.ExdeathAutoAttack, party.Get(PartyRole.OffTank)));
         world.Events.Add(15.09f, () => exdeath_4000414C?.Cast(UmadActions.ExdeathAutoAttack, party.Get(PartyRole.OffTank)));
         world.Events.Add(18.13f, () => exdeath_4000414C?.Cast(UmadActions.ExdeathAutoAttack, party.Get(PartyRole.OffTank)));

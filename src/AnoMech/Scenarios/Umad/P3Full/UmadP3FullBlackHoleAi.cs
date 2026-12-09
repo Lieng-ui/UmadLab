@@ -20,6 +20,7 @@ internal sealed class UmadP3FullBlackHoleAi
     private PartyRole[] priorityRoles = null!;
     private PartyRole chaosTank = PartyRole.MainTank;
     private PartyRole exdeathTank = PartyRole.OffTank;
+    private float bossFollowStopOffset = UmadP3FullStateOverrides.DefaultBossFollowStopOffset;
 
     private float timeOffset;
     private float At(float t) => timeOffset + t;
@@ -30,7 +31,8 @@ internal sealed class UmadP3FullBlackHoleAi
         float timeOffsetParam,
         PartyRole[]? prioritySeats = null,
         PartyRole chaosTankParam = PartyRole.MainTank,
-        PartyRole exdeathTankParam = PartyRole.OffTank)
+        PartyRole exdeathTankParam = PartyRole.OffTank,
+        float bossFollowStopOffsetParam = UmadP3FullStateOverrides.DefaultBossFollowStopOffset)
     {
         timeOffset = timeOffsetParam;
         state = stateParam;
@@ -38,6 +40,7 @@ internal sealed class UmadP3FullBlackHoleAi
         priorityRoles = prioritySeats is { Length: 8 } ? prioritySeats : stateParam.Roles.List.ToArray();
         chaosTank = chaosTankParam;
         exdeathTank = exdeathTankParam;
+        bossFollowStopOffset = UmadP3FullStateOverrides.ClampBossFollowStopOffset(bossFollowStopOffsetParam);
         assignedHole.Clear();
         setHoles.Clear();
         implosionChaos = null;
@@ -168,14 +171,14 @@ internal sealed class UmadP3FullBlackHoleAi
         return AiMove.Create(coords).NaturalOrder();
     }
 
-    private static Vector2 BossCenterPullSpot(SimCharacter? boss, SimCharacter? tank, float fallbackStopDist)
+    private Vector2 BossCenterPullSpot(SimCharacter? boss, SimCharacter? tank, float fallbackStopDist)
     {
         if (boss is null || !boss.IsAlive()) return Vector2.Zero;
         var bossPos = new Vector2(boss.Position.X, boss.Position.Z);
         if (bossPos.LengthSquared() <= 0.64f) return Vector2.Zero;
-        var stopDist = boss.HitboxRadius + (tank?.HitboxRadius ?? 0f);
-        if (stopDist < 1.0f) stopDist = fallbackStopDist;
-        stopDist = MathF.Min(stopDist, ArenaRadius - 2f);
+        var baseStop = boss.HitboxRadius + (tank?.HitboxRadius ?? 0f);
+        if (baseStop < 1.0f) baseStop = fallbackStopDist;
+        var stopDist = MathF.Min(baseStop + bossFollowStopOffset, ArenaRadius - 2f);
         return -Vector2.Normalize(bossPos) * stopDist;
     }
 
@@ -240,7 +243,7 @@ internal sealed class UmadP3FullBlackHoleAi
             ? new Vector2(ex.Position.X, ex.Position.Z)
             : new Vector2(0f, 6f);
         var outDir = exPos.LengthSquared() > 1f ? Vector2.Normalize(exPos) : new Vector2(0f, 1f);
-        coords[(int)exdeathTank] = outDir * 14.5f;
+        coords[(int)exdeathTank] = outDir * MathF.Min(14.5f + bossFollowStopOffset, ArenaRadius - 1.5f);
         return AiMove.Create(coords).NaturalOrder();
     }
 
@@ -264,7 +267,7 @@ internal sealed class UmadP3FullBlackHoleAi
             : new Vector2(0f, 6f);
         var outDir = exPos.LengthSquared() > 1f ? Vector2.Normalize(exPos) : new Vector2(0f, 1f);
         var coords = new Vector2?[8];
-        coords[(int)exdeathTank] = outDir * 11.2f;
+        coords[(int)exdeathTank] = outDir * MathF.Min(11.2f + bossFollowStopOffset, ArenaRadius - 1.5f);
         coords[(int)chaosTank] = -outDir * 3.0f;
         for (int i = 2; i < 8; i++)
             coords[i] = -outDir * 5.0f;
@@ -289,6 +292,7 @@ internal sealed class UmadP3FullBlackHoleAi
         var ct = world.Party.Get(chaosTank);
         var chaosStop = (state.ScenarioObjects.Chaos?.HitboxRadius ?? 0f) + (ct?.HitboxRadius ?? 0f);
         if (chaosStop < 1.0f) chaosStop = 6.0f;
+        chaosStop += bossFollowStopOffset;
         var ctDist = MathF.Min(chaosStop - 0.35f, diff.Length());
         var ctSpot = chaosPos + dir * ctDist;
         var etSpot = exPos + dir * 10.5f;

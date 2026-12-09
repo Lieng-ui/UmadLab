@@ -52,6 +52,8 @@ public sealed class UmadChainSettings
     public P3TankLbUser P3TankLbUser { get; set; } = P3TankLbUser.Mt;
     public float P3ChaosKillDelayAfterBigBangSec { get; set; } = 12.5f;
     public float P3ExdeathKillDelayAfterChaosSec { get; set; } = 6.0f;
+    public float P3BossFollowStopOffset { get; set; } = UmadP3FullStateOverrides.DefaultBossFollowStopOffset;
+    public float P3BossFollowChaseOffset { get; set; } = UmadP3FullStateOverrides.DefaultBossFollowChaseOffset;
     public float P5ClearTimeSec { get; set; } = 205.0f;
 }
 
@@ -134,6 +136,8 @@ public sealed class UmadEncounterChain : IDisposable
     public P3TankLbUser P3TankLbUser { get => Settings.P3TankLbUser; set => Settings.P3TankLbUser = value; }
     public float P3ChaosKillDelayAfterBigBangSec { get => Settings.P3ChaosKillDelayAfterBigBangSec; set => Settings.P3ChaosKillDelayAfterBigBangSec = value; }
     public float P3ExdeathKillDelayAfterChaosSec { get => Settings.P3ExdeathKillDelayAfterChaosSec; set => Settings.P3ExdeathKillDelayAfterChaosSec = value; }
+    public float P3BossFollowStopOffset { get => Settings.P3BossFollowStopOffset; set => Settings.P3BossFollowStopOffset = value; }
+    public float P3BossFollowChaseOffset { get => Settings.P3BossFollowChaseOffset; set => Settings.P3BossFollowChaseOffset = value; }
     public float P5ClearTimeSec { get => Settings.P5ClearTimeSec; set => Settings.P5ClearTimeSec = value; }
 
     public bool IsActive => active;
@@ -256,6 +260,24 @@ public sealed class UmadEncounterChain : IDisposable
         P3Thunder4Solo = P3ThunderSoloTank.St;
         P3Thunder5Swap = P3ThunderSwapOrder.StThenMt;
         P3TankLbUser = P3TankLbUser.Mt;
+    }
+
+    public void SetP3BossFollowStopOffset(float value)
+    {
+        P3BossFollowStopOffset = UmadP3FullStateOverrides.ClampBossFollowStopOffset(value);
+        P3BossFollowChaseOffset = MathF.Max(P3BossFollowChaseOffset, P3BossFollowStopOffset);
+    }
+
+    public void SetP3BossFollowChaseOffset(float value)
+    {
+        P3BossFollowChaseOffset = UmadP3FullStateOverrides.ClampBossFollowChaseOffset(value);
+        P3BossFollowStopOffset = MathF.Min(P3BossFollowStopOffset, P3BossFollowChaseOffset);
+    }
+
+    public void ResetP3BossFollowDefaults()
+    {
+        P3BossFollowStopOffset = UmadP3FullStateOverrides.DefaultBossFollowStopOffset;
+        P3BossFollowChaseOffset = UmadP3FullStateOverrides.DefaultBossFollowChaseOffset;
     }
 
     public void ClearCheckpoints()
@@ -615,6 +637,10 @@ public sealed class UmadEncounterChain : IDisposable
                 SetPropertyIfWritable(ov, "TankLbUser", P3TankLbUser);
                 SetPropertyIfWritable(ov, "ChaosKillDelayAfterBigBangSec", Math.Clamp(P3ChaosKillDelayAfterBigBangSec, 5.0f, 25.0f));
                 SetPropertyIfWritable(ov, "ExdeathKillDelayAfterChaosSec", Math.Clamp(P3ExdeathKillDelayAfterChaosSec, 2.0f, 9.5f));
+                var p3Stop = UmadP3FullStateOverrides.ClampBossFollowStopOffset(P3BossFollowStopOffset);
+                var p3Chase = MathF.Max(p3Stop, UmadP3FullStateOverrides.ClampBossFollowChaseOffset(P3BossFollowChaseOffset));
+                SetPropertyIfWritable(ov, "BossFollowStopOffset", p3Stop);
+                SetPropertyIfWritable(ov, "BossFollowChaseOffset", p3Chase);
             }
             else if (stageIndex == 3)
             {
@@ -1002,6 +1028,33 @@ public static class UmadEncounterChainUi
         if (ImGui.SliderFloat("##umad_p3_ex_kill", ref exDelay, 2.0f, 9.5f, "+%.1f s"))
             chain.P3ExdeathKillDelayAfterChaosSec = MathF.Round(exDelay * 10f) / 10f;
 
+        ImGui.Separator();
+        ImGui.TextUnformatted("P3 双神拉怪距离");
+        ImGui.SameLine(labelColWidth);
+        if (ImGui.SmallButton("恢复默认##chain_p3_reset_follow"))
+            chain.ResetP3BossFollowDefaults();
+
+        var p3StopOffset = chain.P3BossFollowStopOffset;
+        ImGui.TextUnformatted("P3 Boss 停步距离");
+        ImGui.SameLine(labelColWidth);
+        ImGui.SetNextItemWidth(itemWidth);
+        if (ImGui.SliderFloat("##umad_p3_follow_stop", ref p3StopOffset,
+                UmadP3FullStateOverrides.MinBossFollowStopOffset,
+                UmadP3FullStateOverrides.MaxBossFollowStopOffset, "+%.1f y"))
+            chain.SetP3BossFollowStopOffset(p3StopOffset);
+        UmadP3FullSettingsWindow.DrawBossFollowTooltip(isStop: true, chain.P3BossFollowStopOffset);
+
+        var p3ChaseOffset = chain.P3BossFollowChaseOffset;
+        ImGui.TextUnformatted("P3 Boss 追击距离");
+        ImGui.SameLine(labelColWidth);
+        ImGui.SetNextItemWidth(itemWidth);
+        if (ImGui.SliderFloat("##umad_p3_follow_chase", ref p3ChaseOffset,
+                UmadP3FullStateOverrides.MinBossFollowChaseOffset,
+                UmadP3FullStateOverrides.MaxBossFollowChaseOffset, "+%.1f y"))
+            chain.SetP3BossFollowChaseOffset(p3ChaseOffset);
+        UmadP3FullSettingsWindow.DrawBossFollowTooltip(isStop: false, chain.P3BossFollowChaseOffset);
+
+        ImGui.Separator();
         var p5Clear = chain.P5ClearTimeSec;
         ImGui.TextUnformatted("P5 结束时间");
         ImGui.SameLine(labelColWidth);

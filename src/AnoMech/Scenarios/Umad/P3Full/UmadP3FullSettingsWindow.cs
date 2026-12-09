@@ -46,6 +46,32 @@ public sealed class UmadP3FullSettingsWindow
             ImGui.TableSetColumnIndex(0);
             ImGui.Spacing();
 
+            SettingsGrid.Row("双神拉怪距离");
+            if (ImGui.SmallButton("恢复默认##p3full_reset_follow"))
+                Overrides.ResetBossFollowDefaults();
+
+            var stopOffset = Overrides.BossFollowStopOffset;
+            SettingsGrid.Row("Boss 停步距离");
+            SettingsGrid.ItemWidth(220);
+            if (ImGui.SliderFloat("##p3full_follow_stop", ref stopOffset,
+                    UmadP3FullStateOverrides.MinBossFollowStopOffset,
+                    UmadP3FullStateOverrides.MaxBossFollowStopOffset, "+%.1f y"))
+                Overrides.SetBossFollowStopOffset(stopOffset);
+            DrawBossFollowTooltip(isStop: true, Overrides.BossFollowStopOffset);
+
+            var chaseOffset = Overrides.BossFollowChaseOffset;
+            SettingsGrid.Row("Boss 追击距离");
+            SettingsGrid.ItemWidth(220);
+            if (ImGui.SliderFloat("##p3full_follow_chase", ref chaseOffset,
+                    UmadP3FullStateOverrides.MinBossFollowChaseOffset,
+                    UmadP3FullStateOverrides.MaxBossFollowChaseOffset, "+%.1f y"))
+                Overrides.SetBossFollowChaseOffset(chaseOffset);
+            DrawBossFollowTooltip(isStop: false, Overrides.BossFollowChaseOffset);
+
+            ImGui.TableNextRow();
+            ImGui.TableSetColumnIndex(0);
+            ImGui.Spacing();
+
             SettingsGrid.Row("仇恨与暴雷死刑");
             if (ImGui.SmallButton("恢复默认##p3full_reset_tank"))
                 Overrides.ResetTankAndThunderDefaults();
@@ -107,5 +133,24 @@ public sealed class UmadP3FullSettingsWindow
         var cheat = Overrides.EnableCheatSheet;
         if (ImGui.Checkbox("开启P3小抄##umadp3full_cheat", ref cheat))
             Overrides.EnableCheatSheet = cheat;
+    }
+
+    internal static void DrawBossFollowTooltip(bool isStop, float offset)
+    {
+        if (!ImGui.IsItemHovered()) return;
+        var chaosCenterDist = 6.5f + offset;
+        var exdeathCenterDist = 4.3f + offset;
+        if (isStop)
+        {
+            ImGui.SetTooltip(
+                $"在 Boss 与坦克目标圈边缘之和的基础上增加停步距离（默认 +{UmadP3FullStateOverrides.DefaultBossFollowStopOffset:F1} y，可在 ±2.0 y 内微调）。\n" +
+                $"当前实际中心距：卡奥斯 {chaosCenterDist:F1} y / 小艾 {exdeathCenterDist:F1} y");
+        }
+        else
+        {
+            ImGui.SetTooltip(
+                $"坦克离开超过该距离后 Boss 开始追击（默认 +{UmadP3FullStateOverrides.DefaultBossFollowChaseOffset:F1} y，可在 ±2.0 y 内微调）。\n" +
+                $"当前触发中心距：卡奥斯 {chaosCenterDist:F1} y / 小艾 {exdeathCenterDist:F1} y");
+        }
     }
 }
