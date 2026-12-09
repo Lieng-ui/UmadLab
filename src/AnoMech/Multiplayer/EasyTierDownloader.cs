@@ -25,6 +25,7 @@ public sealed class EasyTierDownloader : IDisposable
     private sealed record DownloadSource(string Url, string ExpectedZipSha256, long ExpectedZipBytes);
 
     public const string Version = "v2.6.4";
+    public const string LiteZipRepoTag = "v0.3.2.1";
     public const string LiteZipFileName = "easytier-windows-x86_64-v2.6.4-lite.zip";
     public const long ExpectedLiteZipBytes = 9_951_829L;
     public const string ExpectedLiteZipSha256 = "97F42762AECDD57AFC249D5A52926247B0A1707814665F50CA39B2D516543CC3";
@@ -41,10 +42,15 @@ public sealed class EasyTierDownloader : IDisposable
 
     private static IReadOnlyList<DownloadSource> BuildDownloadSources()
     {
-        var sources = new List<DownloadSource>(5);
+        var sources = new List<DownloadSource>(7)
+        {
+            new($"https://cdn.jsdelivr.net/gh/Lieng-ui/UmadLab@{LiteZipRepoTag}/runtime/{LiteZipFileName}", ExpectedLiteZipSha256, ExpectedLiteZipBytes),
+            new($"https://fastly.jsdelivr.net/gh/Lieng-ui/UmadLab@{LiteZipRepoTag}/runtime/{LiteZipFileName}", ExpectedLiteZipSha256, ExpectedLiteZipBytes),
+        };
         var appVersion = PluginBuildInfo.Version;
         if (!string.IsNullOrWhiteSpace(appVersion)
-            && !string.Equals(appVersion, "unknown", StringComparison.OrdinalIgnoreCase))
+            && !string.Equals(appVersion, "unknown", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals($"v{appVersion}", LiteZipRepoTag, StringComparison.OrdinalIgnoreCase))
         {
             sources.Add(new DownloadSource(
                 $"https://cdn.jsdelivr.net/gh/Lieng-ui/UmadLab@v{appVersion}/runtime/{LiteZipFileName}",
