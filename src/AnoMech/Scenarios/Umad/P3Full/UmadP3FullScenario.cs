@@ -368,7 +368,6 @@ public sealed class UmadP3FullScenario : IScenario
     private void ScheduleLimitCut()
     {
         AtLc(2.0f, () => party.LimitBreak.Set(3f));
-        AtLc(14.0f, () => party.LimitBreak.Set(3f));
         AtLc(6.915f, () =>
         {
             kefka?.ActorControl.Transform(BNpcStateId.KefkaLimitCut);

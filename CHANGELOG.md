@@ -5,6 +5,16 @@
 
 ---
 
+## 0.3.3.1 — 2026-12-12
+
+<!-- 待补充：本版更新说明由维护者手写。
+内部提交摘要（仅供参考，确认对外措辞后删除本注释）：
+1. 修复非地面目标技能误复用上次地面目标坐标（LocalPlayerInputHooks / ActionTargets 仅在 action.TargetArea 为 true 时记录与使用 LastActionLocation）。
+2. 坦克 LB3（Last Bastion / Land Waker / Dark Force / Gunmetal Soul）增加 1.6s 统一生效延迟（TargetStatusEffect 支持 delay 参数，并在生效时跳过已倒地目标），对齐正式服覆盖窗口。
+3. P3 限切移除 14.0s 处的重复满 LB 设置（仅保留 2.0s 满 LB）。 -->
+
+- 待补充
+
 ## 0.3.3.0 — 2026-12-11
 
 - 循环适配镰刀职业

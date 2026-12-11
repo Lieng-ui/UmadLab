@@ -293,11 +293,12 @@ internal static unsafe class JobActions
         [7531] = [Status(1191, 20f)],   // Rampart
         [7535] = [EnemyStatus(1193, 15f)],   // Reprisal
 
-        // Tank LB3
-        [199]   = [TargetStatus(196, 8f)],    // Last Bastion
-        [4240]  = [TargetStatus(863, 8f)],    // Land Waker
-        [4241]  = [TargetStatus(864, 8f)],    // Dark Force
-        [17105] = [TargetStatus(1931, 8f)],   // Gunmetal Soul
+        // Tank LB3 (retail staggers the 8s buff across the party at +1.34s..+2.27s; 1.6s uniform delay
+        // keeps all 8 seats consistent while matching the retail coverage window)
+        [199]   = [TargetStatus(196, 8f, delay: 1.6f)],    // Last Bastion
+        [4240]  = [TargetStatus(863, 8f, delay: 1.6f)],    // Land Waker
+        [4241]  = [TargetStatus(864, 8f, delay: 1.6f)],    // Dark Force
+        [17105] = [TargetStatus(1931, 8f, delay: 1.6f)],   // Gunmetal Soul
 
         // WAR
         [37] = [Combo(Gauge(WarBeast, 10))],   // Maim
@@ -860,7 +861,7 @@ internal static unsafe class JobActions
     private static IActionEffect Gauge(ResourceGauge gauge, int amount) => new GaugeEffect(gauge, amount);
     private static IActionEffect SetGauge(ResourceGauge gauge, int value) => new SetGaugeEffect(gauge, value);
     private static IActionEffect Status(ushort statusId, float duration, int stacks = 0) => new StatusEffect(statusId, duration, stacks);
-    private static IActionEffect TargetStatus(ushort statusId, float duration, int stacks = 0) => new TargetStatusEffect(statusId, duration, stacks);
+    private static IActionEffect TargetStatus(ushort statusId, float duration, int stacks = 0, float delay = 0f) => new TargetStatusEffect(statusId, duration, stacks, delay);
     private static IActionEffect EnemyStatus(ushort statusId, float duration, int stacks = 0) => new EnemyStatusEffect(statusId, duration, stacks);
     private static IActionEffect Combo(params IActionEffect[] inner) => new ComboEffect(inner);
     private static IActionEffect Random(float chance, params IActionEffect[] inner) => new RandomEffect(chance, inner);

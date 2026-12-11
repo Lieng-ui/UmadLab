@@ -286,7 +286,8 @@ public sealed unsafe class LocalPlayerInputHooks : ILocalPlayerInput
         if (result)
         {
             actionUsedSincePoll = true;
-            LastActionLocation = location != null ? *location : null;
+            var isGroundTarget = actionType == ActionType.Action && Natives.Data?.Action(ran)?.TargetArea == true;
+            LastActionLocation = isGroundTarget && location != null ? *location : null;
             ActionExecuted?.Invoke(actionType, ran, targetId);
         }
         return result;

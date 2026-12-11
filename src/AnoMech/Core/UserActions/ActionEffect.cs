@@ -78,13 +78,23 @@ internal static class HostReport
 }
 
 // Leaf: grant a status to the action's friendly recipients (see ActionTargets).
-internal sealed class TargetStatusEffect(ushort statusId, float duration, int stacks = 0) : IActionEffect
+internal sealed class TargetStatusEffect(ushort statusId, float duration, int stacks = 0, float delay = 0f) : IActionEffect
 {
     public void Apply(ActionContext ctx)
     {
+        var targets = ActionTargets.Friendly(ctx);
+        if (delay > 0f && Plugin.Game?.World.Events is { } events)
+            events.Add(delay, () => ApplyTo(targets));
+        else
+            ApplyTo(targets);
+    }
+
+    private void ApplyTo(IReadOnlyList<SimCharacter> targets)
+    {
         var roles = new List<PartyRole>();
-        foreach (var member in ActionTargets.Friendly(ctx))
+        foreach (var member in targets)
         {
+            if (!member.IsAlive()) continue;
             member.RemoveStatus(statusId);
             member.AddStatusParam(statusId, stacks, duration);
             if (member is ISimPartyMember slot) roles.Add(slot.Role);

@@ -24,7 +24,7 @@ internal static class ActionTargets
             case CastType.Circle:
             case CastType.Circle2:
             case CastType.GroundCircle:
-                var center = ctx.CasterIsPlayer && Natives.PlayerInput.LastActionLocation is { } worldPos
+                var center = ctx.CasterIsPlayer && action.TargetArea && Natives.PlayerInput.LastActionLocation is { } worldPos
                     ? game.World.Coordinates.ToLocal(worldPos)
                     : ctx.Caster.Position;
                 return members.Where(m => InRangePos(center, m, action.EffectRange)).ToList();
