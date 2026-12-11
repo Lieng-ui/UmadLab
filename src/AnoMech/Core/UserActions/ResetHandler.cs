@@ -15,7 +15,11 @@ internal sealed class ResetHandler : IUserActionHandler
     {
         RecastTimes.ClearAll();
         ClearGauge();
-        if (Plugin.Game?.Player is { } player) JobActions.ApplyStartingResources(player, rng);
+        if (Plugin.Game?.Player is { } player)
+        {
+            JobActions.ApplyStartingResources(player, rng);
+            InitialResourceApplier.TryApplyForActiveScenario(player);
+        }
     }
 
     // Its own scope: the seed opens gauge edits of its own.

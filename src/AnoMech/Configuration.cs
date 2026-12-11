@@ -28,6 +28,7 @@ public class Configuration : IPluginConfiguration
     // live on instances rebuilt every load, so this is where their values survive a restart.
     public System.Collections.Generic.Dictionary<string, string> ScenarioSettings { get; set; } = [];
     public string ChainSettings { get; set; } = "";
+    public System.Collections.Generic.Dictionary<string, AnoMech.Core.UserActions.PhaseInitialResourceConfig> InitialResourcesByScenario { get; set; } = new();
 
     // Last strat picked per scenario, keyed by IScenario.FullName(). Written by MainWindow.
     public System.Collections.Generic.Dictionary<string, int> SelectedStratByScenario { get; set; } = new();

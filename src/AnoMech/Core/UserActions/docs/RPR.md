@@ -7,13 +7,13 @@ _✅ works · ⚠️ partial · ❌ not simulated · ➖ nothing to simulate (pu
 |--------|----|:------:|------|
 | Slice | 24373 | ✅ | Soul +10 |
 | Waxing Slice | 24374 | ✅ | combo, Soul +10 |
-| Shadow of Death | 24378 | ⚠️ | Soul +10 unconditional; sheet grants it only on target KO → should be 0 on a normal cast |
+| Shadow of Death | 24378 | ✅ | Enemy Death's Design (+30s, cap 60s); KO-gated Soul not granted on normal hits |
 | Harpe | 24386 | ✅ | Soul +10; consumes Enhanced Harpe |
 | Hell's Ingress | 24401 | ✅ | Enhanced Harpe + Threshold |
 | Hell's Egress | 24402 | ✅ | Enhanced Harpe + Threshold |
 | Spinning Scythe | 24376 | ✅ | Soul +10 |
 | Infernal Slice | 24375 | ✅ | combo, Soul +10 |
-| Whorl of Death | 24379 | ⚠️ | same KO-gated Soul as Shadow of Death |
+| Whorl of Death | 24379 | ✅ | Enemy Death's Design (+30s, cap 60s) |
 | Arcane Crest | 24404 | ➖ | barrier/heal, gates nothing |
 | Nightmare Scythe | 24377 | ✅ | combo, Soul +10 |
 | Blood Stalk | 24389 | ✅ | Soul Reaver; −50 Soul (CostGauges) |
@@ -25,10 +25,10 @@ _✅ works · ⚠️ partial · ❌ not simulated · ➖ nothing to simulate (pu
 | Guillotine | 24384 | ✅ | Shroud +10; consumes Soul Reaver |
 | Unveiled Gibbet | 24390 | ✅ | Soul Reaver; −50 Soul (Blood Stalk swap) |
 | Unveiled Gallows | 24391 | ✅ | Soul Reaver; −50 Soul |
-| Arcane Circle | 24405 | ⚠️ | missing Circle of Sacrifice self-grant + Immortal Sacrifice generation |
+| Arcane Circle | 24405 | ✅ | Circle of Sacrifice → 1st stack on player's GCD; simulates party Immortal Sacrifice stacks up to 8 |
 | Regress | 24403 | ✅ | consumes Threshold |
 | Gluttony | 24393 | ✅ | Executioner (2 stk); −50 Soul |
-| Enshroud | 24394 | ✅ | Enshrouded + Oblatio; +5 Lemure Shroud; −50 Shroud |
+| Enshroud | 24394 | ✅ | Enshrouded + Oblatio + 30s gauge timer + 5 Lemure Shroud; free under Ideal Host; cleans up on exit |
 | Void Reaping | 24395 | ✅ | Enhanced Cross Reaping; Void Shroud +1; −1 Lemure |
 | Cross Reaping | 24396 | ✅ | Enhanced Void Reaping; Void Shroud +1; −1 Lemure |
 | Grim Reaping | 24397 | ✅ | Void Shroud +1; −1 Lemure (no Enhanced status) |
@@ -36,8 +36,8 @@ _✅ works · ⚠️ partial · ❌ not simulated · ➖ nothing to simulate (pu
 | Harvest Moon | 24388 | ✅ | Soul +10; consumes Soulsow |
 | Lemure's Slice | 24399 | ✅ | −2 Void Shroud (CostGauges) |
 | Lemure's Scythe | 24400 | ✅ | −2 Void Shroud (CostGauges) |
-| Plentiful Harvest | 24385 | ⚠️ | Ideal Host + Perfectio Occulta correct, but native gate (Immortal Sacrifice) never produced solo → unreachable in-sim |
-| Communio | 24398 | ✅ | Perfectio Parata; clears Enshrouded + Perfectio Occulta |
+| Plentiful Harvest | 24385 | ✅ | consumes Immortal Sacrifice; grants Ideal Host + Perfectio Occulta |
+| Communio | 24398 | ✅ | ends Enshroud cleanly; converts Perfectio Occulta → Perfectio Parata when present |
 | Sacrificium | 36969 | ✅ | consumes Oblatio |
 | Executioner's Gibbet | 36970 | ✅ | Shroud +10, +Enhanced Gallows; −1 Executioner |
 | Executioner's Gallows | 36971 | ✅ | Shroud +10, +Enhanced Gibbet; −1 Executioner |
@@ -48,11 +48,10 @@ _✅ works · ⚠️ partial · ❌ not simulated · ➖ nothing to simulate (pu
 | Trait | Status | Note |
 |-------|:------:|------|
 | Void Soul | ✅ | Void/Cross/Grim Reaping each grant +1 Void Shroud. |
-| Enhanced Arcane Circle | ⚠️ | Immortal Sacrifice generation (Plentiful Harvest gate) not produced solo |
+| Enhanced Arcane Circle | ✅ | Circle of Sacrifice on next GCD + simulated party Immortal Sacrifice stacks enable Plentiful Harvest |
 
 ## Role actions
 Second Wind, Leg Sweep, Bloodbath, Feint, Arm's Length, True North — all ➖.
 
 ## Not simulated
-- **Shadow of Death / Whorl of Death over-generate Soul.** Both grant Soul +10 unconditionally; the sheet grants it only if the target is KO'd before Death's Design expires (0 on a normal cast).
-- **Plentiful Harvest is unreachable solo.** Arcane Circle grants no Circle of Sacrifice to self and nothing produces Immortal Sacrifice, so the native button-swap gate is a party mechanic that is never met; Plentiful Harvest's own statuses are correct but it can't appear in-sim.
+- **KO-gated Soul on Shadow / Whorl of Death**: Dying targets under Death's Design do not trigger Soul +10 in-sim.

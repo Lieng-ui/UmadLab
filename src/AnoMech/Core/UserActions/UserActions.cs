@@ -44,6 +44,7 @@ public sealed unsafe class UserActions : IUserActions
         new PictomancerStateHandler(),
         new DancerStateHandler(),
         new ViperStateHandler(),
+        new ReaperStateHandler(),
         new NinjaStateHandler(),
         new BardStateHandler(),
         new ActionEffectHandler(),

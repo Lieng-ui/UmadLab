@@ -5,6 +5,18 @@
 
 ---
 
+## 0.3.3.0 — 2026-12-11
+
+<!-- 待补充：本版更新说明由维护者手写。
+内部提交摘要（仅供参考，确认对外措辞后删除本注释）：
+新增钐镰（RPR）循环支持 —— ReaperStateHandler 实现 Enshroud 状态机、Arcane Circle 的
+Immortal Sacrifice 生成、Soul Reaver / Executioner 武器技取消、Communio/Perfectio 判定、
+目标身上的 Death's Design；同步更新 RPR.md 文档。
+新增「初始资源」配置 —— 可按阶段设置开局资源（武士 / 钐镰各自一组），
+配套 InitialResourceWindow 界面、ResetHandler 应用逻辑、Configuration 持久化。 -->
+
+- 待补充
+
 ## 0.3.2.5 — 2026-12-09
 
 - 版本重发

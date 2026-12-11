@@ -240,7 +240,7 @@ internal static unsafe class JobActions
     private static readonly ResourceGauge BrdSoulVoice = new() { Read = jgm => jgm->Bard.SoulVoice, Write = (jgm, v) => jgm->Bard.SoulVoice = (byte)v, Max = 100 };
     private static readonly ResourceGauge SamMeditation = new() { Read = jgm => jgm->Samurai.MeditationStacks, Write = (jgm, v) => jgm->Samurai.MeditationStacks = (byte)v, Max = 3 };
     private static readonly ResourceGauge RprLemureShroud = new() { Read = jgm => jgm->Reaper.LemureShroud, Write = (jgm, v) => jgm->Reaper.LemureShroud = (byte)v, Max = 5 };
-    private static readonly ResourceGauge RprVoidShroud = new() { Read = jgm => jgm->Reaper.VoidShroud, Write = (jgm, v) => jgm->Reaper.VoidShroud = (byte)v, Max = 8 };
+    private static readonly ResourceGauge RprVoidShroud = new() { Read = jgm => jgm->Reaper.VoidShroud, Write = (jgm, v) => jgm->Reaper.VoidShroud = (byte)v, Max = 5 };
     private static readonly ResourceGauge SgeAddersting = new() { Read = jgm => jgm->Sage.Addersting, Write = (jgm, v) => jgm->Sage.Addersting = (byte)v, Max = 3 };
     // The client swaps in the Eukrasian spells off this gauge byte, not off the Eukrasia status.
     private static readonly ResourceGauge SgeEukrasia = new() { Read = jgm => jgm->Sage.Eukrasia, Write = (jgm, v) => jgm->Sage.Eukrasia = (byte)v, Max = 1 };
@@ -375,8 +375,6 @@ internal static unsafe class JobActions
         [24375] = [Combo(Gauge(RprSoul, 10))],   // Infernal Slice
         [24376] = [Gauge(RprSoul, 10)],          // Spinning Scythe
         [24377] = [Combo(Gauge(RprSoul, 10))],   // Nightmare Scythe
-        [24378] = [Gauge(RprSoul, 10)],          // Shadow of Death
-        [24379] = [Gauge(RprSoul, 10)],          // Whorl of Death
         [24380] = [Gauge(RprSoul, 50)],          // Soul Slice
         [24381] = [Gauge(RprSoul, 50)],          // Soul Scythe
         [24386] = [Gauge(RprSoul, 10)],          // Harpe
@@ -391,13 +389,12 @@ internal static unsafe class JobActions
         [24389] = [Status(2587, 30f)], [24392] = [Status(2587, 30f)], [24390] = [Status(2587, 30f)], [24391] = [Status(2587, 30f)], // → Soul Reaver
         [24395] = [Gauge(RprVoidShroud, 1), Status(2591, 30f)], [24396] = [Gauge(RprVoidShroud, 1), Status(2590, 30f)], // Void/Cross Reaping → +1 Void Shroud + Enhanced Cross/Void
         [24397] = [Gauge(RprVoidShroud, 1)],   // Grim Reaping → +1 Void Shroud
-        [24394] = [Gauge(RprLemureShroud, 5), Status(2593, 30f), Status(3857, 30f)],  // Enshroud → 5 Lemure Shroud + Enshrouded + Oblatio
+        [24394] = [Status(2593, 30f), Status(3857, 30f)],   // Enshroud → Enshrouded + Oblatio (gauge fields written by ReaperStateHandler)
         [24393] = [Status(3858, 30f, 2)],                  // Gluttony → Executioner (2 stk)
         [24387] = [Status(2594, 0f)],                      // Soulsow (no-expiry)
         [24401] = [Status(2845, 10f), Status(2595, 10f)], [24402] = [Status(2845, 10f), Status(2595, 10f)], // Ingress/Egress → Enhanced Harpe + Threshold
         [24385] = [Status(3905, 30f), Status(3859, 30f)],  // Plentiful Harvest → Ideal Host + Perfectio Occulta
-        [24398] = [Status(3860, 30f)],                     // Communio → Perfectio Parata
-        [24405] = [Status(2599, 20f), Status(2601, 6f)],   // Arcane Circle + Bloodsown Circle
+        [24405] = [Status(2599, 20f), Status(2600, 5f), Status(2601, 6f)],   // Arcane Circle + Circle of Sacrifice + Bloodsown Circle
 
         // SAM — Kenki only; Sen is a flag set, handled elsewhere if ever
         [36963] = [Gauge(SamKenki, 5)],          // Gyofu (upgrades from Hakaze)
@@ -708,9 +705,9 @@ internal static unsafe class JobActions
         // RPR
         [2587] = [ActionId(24382), ActionId(24383), ActionId(24384)], [2588] = [ActionId(24382), ActionId(36970)],
         [2589] = [ActionId(24383), ActionId(36971)], [2590] = [ActionId(24395)], [2591] = [ActionId(24396)],
-        [2593] = [ActionId(24398)], [3857] = [ActionId(36969)], [3858] = [ActionId(36970), ActionId(36971), ActionId(36972)],
+        [3857] = [ActionId(36969)], [3858] = [ActionId(36970), ActionId(36971), ActionId(36972)],
         [2594] = [ActionId(24388)], [2845] = [ActionId(24386)], [2595] = [ActionId(24403)], [3905] = [ActionId(24394)],
-        [3859] = [ActionId(24398)], [3860] = [ActionId(36973)],
+        [3860] = [ActionId(36973)],
         // RDM
         [1234] = [ActionId(7510)], [1235] = [ActionId(7511)], [1238] = [ActionId(25855), ActionId(25856), ActionId(7505), ActionId(7507), ActionId(16526)],
         [3877] = [ActionId(37006)], [3876] = [ActionId(37005)], [3878] = [ActionId(37007)],
@@ -837,6 +834,7 @@ internal static unsafe class JobActions
     private static readonly Dictionary<uint, ushort> FreeUnder = new()
     {
         [34626] = 3671,   // Reawaken under Ready to Reawaken
+        [24394] = 3905,   // Enshroud free under Ideal Host
         [3583]  = 1896,   // Indomitability free under Recitation
         [7434]  = 1896,   // Excogitation free under Recitation
         // Enchanted melee under Magicked Swordplay, which spends a stack instead of the mana:

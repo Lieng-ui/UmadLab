@@ -13,6 +13,7 @@ using AnoMech.Core.Map;
 using AnoMech.Core;
 using AnoMech.Core.Game.Ai;
 using AnoMech.Core.Game.Party;
+using AnoMech.Core.UserActions;
 using SessionStatus = AnoMech.Core.Game.SessionStatus;
 using PracticeLoop = AnoMech.Core.Game.PracticeLoop;
 using AnoMech.Core.SimObjects;
@@ -49,6 +50,7 @@ public unsafe class MainWindow : Window, IDisposable
     private IZone? _openZone;
     internal ScenarioPanelWindow ScenarioPanel { get; }
     internal ReadyCheckWindow ReadyCheck { get; }
+    internal InitialResourceWindow InitialResource { get; }
     private readonly MultiplayerUi multiplayerUi;
     internal Vector2 ScenarioPanelAnchor { get; private set; }
     internal Vector2 RightPanelAnchor { get; private set; }
@@ -132,6 +134,7 @@ public unsafe class MainWindow : Window, IDisposable
         this.plugin = plugin;
         ScenarioPanel = new ScenarioPanelWindow(this);
         ReadyCheck = new ReadyCheckWindow(Plugin.Multiplayer);
+        InitialResource = new InitialResourceWindow(() => _selectedScenario);
         multiplayerUi = new MultiplayerUi(plugin);
         Plugin.Multiplayer.CurrentScenarioLabelProvider = () => _chainerSelected
             ? $"串联器（{UmadEncounterChain.Stages[Math.Clamp(Plugin.UmadChain.StartPhaseIndex, 0, UmadEncounterChain.Stages.Length - 1)].Label}）"
@@ -589,6 +592,7 @@ public unsafe class MainWindow : Window, IDisposable
 
         _selectedScenario = scenario;
         _openZone = scenario.Phase.Zone;
+        InitialResource.SyncScenario(scenario);
         _soloMode = false;
         Plugin.Config.SelectedStratByScenario ??= new();
         var savedStrat = Plugin.Config.SelectedStratByScenario.TryGetValue(scenario.FullName(), out var remembered)
@@ -1026,24 +1030,20 @@ public unsafe class MainWindow : Window, IDisposable
 
     private void DrawSections(IScenario scenario, bool inSession, bool mpGuest)
     {
-        // In a session the seat comes from the Party panel, so Setup can be left with nothing.
-        var hasSetup = !inSession || HasStratChoice(scenario) || HasWaymarkChoice(scenario);
-        if (hasSetup)
+        if (ImGui.TreeNodeEx("基础设置###scenario-setup-v3",
+                ImGuiTreeNodeFlags.DefaultOpen | ImGuiTreeNodeFlags.FramePadding))
         {
-            if (ImGui.TreeNodeEx("基础设置###scenario-setup-v3",
-                    ImGuiTreeNodeFlags.DefaultOpen | ImGuiTreeNodeFlags.FramePadding))
+            if (SettingsGrid.Begin("##scenario-setup-grid"))
             {
-                if (SettingsGrid.Begin("##scenario-setup-grid"))
-                {
-                    if (!inSession) DrawRoleSelector();
-                    DrawStratSelector(mpGuest);
-                    DrawWaymarkSelector();
-                    SettingsGrid.End();
-                }
-                ImGui.TreePop();
+                if (!inSession) DrawRoleSelector();
+                DrawInitialResourceSelector(scenario);
+                DrawStratSelector(mpGuest);
+                DrawWaymarkSelector();
+                SettingsGrid.End();
             }
-            ImGui.Spacing();
+            ImGui.TreePop();
         }
+        ImGui.Spacing();
 
         if (ImGui.TreeNodeEx("阶段设置###scenario-config-v3",
                 ImGuiTreeNodeFlags.FramePadding))
@@ -1443,6 +1443,24 @@ public unsafe class MainWindow : Window, IDisposable
         ImGui.SetNextItemWidth(SetupDropdownWidth * ImGuiHelpers.GlobalScale);
         if (ImGui.Combo("##role", ref idx, RoleLabels, RoleLabels.Length))
             SyncRoleOverride(idx == 0 ? null : (PartyRole)(idx - 1));
+    }
+
+    private void DrawInitialResourceSelector(IScenario scenario)
+    {
+        var job = PlayerJob.Current;
+        var supported = InitialResourceApplier.IsSupportedJob(job);
+        var active = supported && InitialResourceApplier.IsEnabledFor(scenario.FullName(), job);
+        SettingsGrid.Row("初始资源:");
+        ImGui.BeginDisabled(!supported);
+        var label = active ? "自定义初始资源 (已启用)##custom_init_res" : "自定义初始资源##custom_init_res";
+        if (ImGui.Button(label))
+            InitialResource.OpenFor(scenario);
+        ImGui.EndDisabled();
+        if (!supported)
+        {
+            ImGui.SameLine();
+            ImGui.TextDisabled("暂未适配当前职业");
+        }
     }
 
     // Only meaningful when a scenario offers more than one strat; hidden otherwise.
