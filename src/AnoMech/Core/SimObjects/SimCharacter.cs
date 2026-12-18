@@ -266,6 +266,22 @@ public abstract class SimCharacter : ISimObject, IPositioned
         return added;
     }
 
+    // Refreshes an existing default-source status in place (no ActorControl 0x15 LoseEffect
+    // flicker), or spawns a new one if absent.
+    public SimStatus SetStatusParam(ushort statusId, int param, float duration = 0f)
+    {
+        if (FindStatus(statusId, default) is { } existing)
+        {
+            var previous = existing.Stacks;
+            existing.SetDurationAndParam(duration, (ushort)param);
+            ActLogBridge.EmitStatusAdd(statusId, duration, 0u, EntityId, (ushort)param);
+            if (existing.Slot >= 0 && !existing.Hidden) statusListChanged = true;
+            RaiseStatusAdded(existing, previous, appliedBy: null);
+            return existing;
+        }
+        return AddStatusParam(statusId, param, duration);
+    }
+
     // One the spawn packet already carried: tracked like any other, with nothing sent for it.
     internal void AdoptSpawnStatus(ushort statusId, ushort param)
     {

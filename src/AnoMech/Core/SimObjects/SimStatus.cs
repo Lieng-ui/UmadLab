@@ -65,6 +65,13 @@ public sealed class SimStatus : ISimObject
         Stacks = (ushort)Math.Max(0, Stacks + stacks);
     }
 
+    internal void SetDurationAndParam(float duration, ushort param)
+    {
+        this.duration = duration;
+        elapsed = 0f;
+        Stacks = param;
+    }
+
     public void Tick(float deltaSeconds)
     {
         if (!IsActive || duration <= 0f) return;

@@ -54,10 +54,7 @@ internal sealed class CastTimeHandler : IUserActionHandler
         {
             castAction = 0;
             if (castGrantsDualcast && Plugin.Game?.Player is { } player)
-            {
-                player.RemoveStatus(DualcastStatus);
-                player.AddStatusParam(DualcastStatus, 0, 15f);
-            }
+                player.SetStatusParam(DualcastStatus, 0, 15f);
             return;
         }
         OnPress(actionType, actionId);
@@ -71,8 +68,8 @@ internal sealed class CastTimeHandler : IUserActionHandler
         if (player == null) return false;
 
         // Grant Swiftcast / Triplecast (both abilities → they don't consume Dualcast, so return).
-        if (actionType == ActionType.Action && actionId == SwiftcastAction) { player.RemoveStatus(SwiftcastStatus); player.AddStatusParam(SwiftcastStatus, 0, 10f); return false; }
-        if (actionType == ActionType.Action && actionId == TriplecastAction) { player.RemoveStatus(TriplecastStatus); player.AddStatusParam(TriplecastStatus, 3, 15f); return false; }
+        if (actionType == ActionType.Action && actionId == SwiftcastAction) { player.SetStatusParam(SwiftcastStatus, 0, 10f); return false; }
+        if (actionType == ActionType.Action && actionId == TriplecastAction) { player.SetStatusParam(TriplecastStatus, 3, 15f); return false; }
 
         // Classify the executed action. Anything that isn't a category-4 ability (spell, weaponskill,
         // item, Sprint, …) consumes Dualcast.

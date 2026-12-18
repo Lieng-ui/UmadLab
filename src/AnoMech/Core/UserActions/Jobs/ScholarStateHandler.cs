@@ -116,10 +116,12 @@ internal sealed unsafe class ScholarStateHandler : IUserActionHandler
         consolationCharges = 0;
         fairyTickAccum = 0f;
         feyUnionTargetId = 0;
-        WriteSeraphTimer(0f);
-
-        if (PlayerJob.Current == JobId.Scholar && Plugin.Game?.Player is { } player)
-            SpawnFairyNpc(player, asSeraph: false);
+        if (PlayerJob.Current == JobId.Scholar)
+        {
+            WriteSeraphTimer(0f);
+            if (Plugin.Game?.Player is { } player)
+                SpawnFairyNpc(player, asSeraph: false);
+        }
     }
 
     public uint? AdjustActionId(uint actionId)
@@ -667,6 +669,7 @@ internal sealed unsafe class ScholarStateHandler : IUserActionHandler
 
     private static void WriteSeraphTimer(float remainingSeconds)
     {
+        if (PlayerJob.Current != JobId.Scholar) return;
         using var edit = JobGaugeEdit.Begin();
         if (edit.Gauge == null) return;
         var ms = (short)Math.Clamp((int)MathF.Ceiling(remainingSeconds * 1000f), 0, 22000);
@@ -705,12 +708,14 @@ internal sealed unsafe class ScholarStateHandler : IUserActionHandler
 
     private static byte ReadFairyGauge()
     {
+        if (PlayerJob.Current != JobId.Scholar) return 0;
         using var edit = JobGaugeEdit.Begin();
         return edit.Gauge != null ? edit.Gauge->Scholar.FairyGauge : (byte)0;
     }
 
     private static bool TrySpendFairyGauge(byte cost)
     {
+        if (PlayerJob.Current != JobId.Scholar) return false;
         using var edit = JobGaugeEdit.Begin();
         if (edit.Gauge == null || edit.Gauge->Scholar.FairyGauge < cost) return false;
         edit.Gauge->Scholar.FairyGauge = (byte)(edit.Gauge->Scholar.FairyGauge - cost);

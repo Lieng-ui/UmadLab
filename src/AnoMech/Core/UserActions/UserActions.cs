@@ -59,11 +59,16 @@ public sealed unsafe class UserActions : IUserActions
     private uint pendingAction;
     private ulong pendingTarget;
     private float pendingTotal, pendingMax;
+    private long pendingStartMs;
+    private ushort pendingSeq;
 
     // Dedup gate: LastUsedActionSequence advances only at an action's actual execution,
     // so this skips both a queued (spammed) press carrying the PRIOR action's sequence
     // and a handler's own re-entrant fire (ActionEffect Receive re-enters the hook).
     private ushort processedSeq;
+    private bool dispatching;
+
+    internal static ushort? ActiveSourceSequence { get; private set; }
 
     // Unlike statuses (cleared on the SimPlayer's Despawn), the job gauge survives a scenario
     // teardown and would leave the player's real gauge in the simulated state after they leave,
@@ -100,6 +105,9 @@ public sealed unsafe class UserActions : IUserActions
     public void OnScenarioStart(bool keepPlayerState = false)
     {
         pendingResolve = false;
+        pendingMax = 0;
+        pendingStartMs = 0;
+        pendingSeq = 0;
         if (!SimActive) return;
         foreach (var handler in handlers)
         {
@@ -137,9 +145,17 @@ public sealed unsafe class UserActions : IUserActions
 
     private void OnActionExecuted(ActionType actionType, uint actionId, ulong targetId)
     {
-        if (!SimActive) return;
+        if (!SimActive || dispatching) return;
         var am = ActionManager.Instance();
         if (am == null) return;
+
+        var bc = (BattleChara*)(Plugin.ObjectTable.LocalPlayer?.Address ?? 0);
+        // A queued follow-up action can execute in the same ActionManager.Update tick where the
+        // previous hard cast finished, before FrameworkUpdate calls ResolvePendingCast(). Resolve the
+        // finished cast first so buffs/combos/clears always run in true execution order.
+        if (pendingResolve && (bc == null || !bc->CastInfo.IsCasting || bc->CastInfo.ActionId != pendingAction))
+            ResolvePendingCast();
+
         var seq = am->LastUsedActionSequence;
         if (seq == processedSeq) return; // queued press / re-entrant fire — already handled
         processedSeq = seq;
@@ -147,7 +163,6 @@ public sealed unsafe class UserActions : IUserActions
         // Effects resolve when the cast finishes. Instant (or made instant) → now; a real cast bar
         // this action started → deferred to completion (see ResolvePendingCast). The ActionId match
         // keeps oGCDs woven during another cast from being mistaken for a hard cast.
-        var bc = (BattleChara*)(Plugin.ObjectTable.LocalPlayer?.Address ?? 0);
         bool hardCast = bc != null && bc->CastInfo.IsCasting && bc->CastInfo.TotalCastTime > 0.1f
                         && bc->CastInfo.ActionId == actionId;
         if (hardCast)
@@ -158,14 +173,34 @@ public sealed unsafe class UserActions : IUserActions
             pendingTarget = targetId;
             pendingTotal = bc->CastInfo.TotalCastTime;
             pendingMax = bc->CastInfo.CurrentCastTime;
-            Acted?.Invoke(new PlayerAction(PlayerActionStep.CastStarted, actionType, actionId, targetId, pendingTotal));
-            foreach (var handler in handlers) if (Runs(handler)) handler.OnCastStart(actionType, actionId, targetId);
+            pendingStartMs = Environment.TickCount64;
+            pendingSeq = seq;
+            dispatching = true;
+            try
+            {
+                Acted?.Invoke(new PlayerAction(PlayerActionStep.CastStarted, actionType, actionId, targetId, pendingTotal));
+                foreach (var handler in handlers) if (Runs(handler)) handler.OnCastStart(actionType, actionId, targetId);
+            }
+            finally
+            {
+                dispatching = false;
+            }
         }
         else
         {
-            Acted?.Invoke(new PlayerAction(PlayerActionStep.Resolved, actionType, actionId, targetId));
-            foreach (var handler in handlers) if (Runs(handler)) handler.OnAction(actionType, actionId, targetId);
-            if (actionType == ActionType.Action) FukaGcdFix.ApplyIfGcd(actionId);
+            dispatching = true;
+            ActiveSourceSequence = seq;
+            try
+            {
+                Acted?.Invoke(new PlayerAction(PlayerActionStep.Resolved, actionType, actionId, targetId));
+                foreach (var handler in handlers) if (Runs(handler)) handler.OnAction(actionType, actionId, targetId);
+                if (actionType == ActionType.Action) FukaGcdFix.ApplyIfGcd(actionId);
+            }
+            finally
+            {
+                ActiveSourceSequence = null;
+                dispatching = false;
+            }
         }
     }
 
@@ -174,7 +209,14 @@ public sealed unsafe class UserActions : IUserActions
     {
         if (!pendingResolve) return;
         var bc = (BattleChara*)(Plugin.ObjectTable.LocalPlayer?.Address ?? 0);
-        if (bc == null) { pendingResolve = false; return; }
+        if (bc == null)
+        {
+            pendingResolve = false;
+            pendingMax = 0;
+            pendingStartMs = 0;
+            pendingSeq = 0;
+            return;
+        }
 
         if (bc->CastInfo.IsCasting && bc->CastInfo.ActionId == pendingAction)
         {
@@ -182,22 +224,44 @@ public sealed unsafe class UserActions : IUserActions
             return;
         }
 
-        // Cast ended: apply only if it reached the slidecast window, which an interrupt never does.
-        if (pendingMax >= pendingTotal - Plugin.Config.CastInterruptThreshold)
-        {
-            var am = ActionManager.Instance();
-            if (am != null) processedSeq = am->LastUsedActionSequence; // dedup any re-entrant combo fire during dispatch
-            Acted?.Invoke(new PlayerAction(PlayerActionStep.Resolved, pendingType, pendingAction, pendingTarget));
-            foreach (var handler in handlers) if (Runs(handler)) handler.OnAction(pendingType, pendingAction, pendingTarget);
-            if (pendingType == ActionType.Action) FukaGcdFix.ApplyIfGcd(pendingAction);
-        }
-        else
-        {
-            Acted?.Invoke(new PlayerAction(PlayerActionStep.Interrupted, pendingType, pendingAction, pendingTarget));
-            foreach (var handler in handlers) if (Runs(handler)) handler.OnCastInterrupted(pendingType, pendingAction);
-        }
+        var type = pendingType;
+        var action = pendingAction;
+        var target = pendingTarget;
+        var total = pendingTotal;
+        var max = pendingMax;
+        var startMs = pendingStartMs;
+        var seq = pendingSeq;
         pendingResolve = false;
         pendingMax = 0;
+        pendingStartMs = 0;
+        pendingSeq = 0;
+
+        var elapsedSec = startMs > 0 ? (Environment.TickCount64 - startMs) / 1000f : 0f;
+        // Cast ended: apply only if it reached the slidecast window (or wall-clock elapsed time
+        // confirms completion even across a brief frame hitch), which an interrupt never does.
+        bool completed = max >= total - Plugin.Config.CastInterruptThreshold
+                         || (total > 0f && max > 0f && elapsedSec >= total - 0.15f);
+        dispatching = true;
+        ActiveSourceSequence = seq;
+        try
+        {
+            if (completed)
+            {
+                Acted?.Invoke(new PlayerAction(PlayerActionStep.Resolved, type, action, target));
+                foreach (var handler in handlers) if (Runs(handler)) handler.OnAction(type, action, target);
+                if (type == ActionType.Action) FukaGcdFix.ApplyIfGcd(action);
+            }
+            else
+            {
+                Acted?.Invoke(new PlayerAction(PlayerActionStep.Interrupted, type, action, target));
+                foreach (var handler in handlers) if (Runs(handler)) handler.OnCastInterrupted(type, action);
+            }
+        }
+        finally
+        {
+            ActiveSourceSequence = null;
+            dispatching = false;
+        }
     }
 
     public void Dispose()

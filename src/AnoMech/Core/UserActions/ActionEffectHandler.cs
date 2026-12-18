@@ -13,7 +13,7 @@ namespace AnoMech.Core.UserActions;
 // sees actual, once-per-execution calls.
 internal sealed unsafe class ActionEffectHandler : IUserActionHandler
 {
-    public void OnAction(ActionType actionType, uint actionId)
+    public void OnAction(ActionType actionType, uint actionId, ulong targetId)
     {
         if (actionType != ActionType.Action) return;
         var role = PlayerCombo.RoleOf(actionId);
@@ -27,13 +27,16 @@ internal sealed unsafe class ActionEffectHandler : IUserActionHandler
         // whose Lumina CastType is Circle rather than GroundCircle).
         var groundPos = Natives.PlayerInput.LastActionLocation;
         var isGround = groundPos.HasValue;
-        var target = isGround ? player.GameObjectId : DeliveryTarget(player);
+        var target = isGround ? player.GameObjectId : DeliveryTarget(player, targetId);
         var animTarget = isGround ? new GameObjectId { ObjectId = 0xE0000000, Type = 0 } : target;
         var pos = isGround ? groundPos!.Value : player.Position;
 
+        // Deliver the ActionMarker on the local player itself: it carries AtSourceFlag (0x80) and
+        // targets the caster anyway, so combo advancement never depends on an enemy target staying
+        // valid/targetable at resolution time.
         ActionEffectTarget effectTarget;
         if (role != ComboRole.None)
-            effectTarget = new ActionEffectTarget(target, [ActionEffectEntry.ActionMarker(PlayerCombo.ComboId(actionId), role == ComboRole.Continuation)]);
+            effectTarget = new ActionEffectTarget(player.GameObjectId, [ActionEffectEntry.ActionMarker(PlayerCombo.ComboId(actionId), role == ComboRole.Continuation)]);
         else
             effectTarget = new ActionEffectTarget(target);
 
@@ -41,17 +44,22 @@ internal sealed unsafe class ActionEffectHandler : IUserActionHandler
             actionId, ActionType.Action, 0f, (ushort)actionId, 0, 0, player.Rotation, pos,
             AnimationTarget: animTarget,
             Targets: [effectTarget],
-            SourceSequence: am->LastUsedActionSequence));
+            SourceSequence: UserActions.ActiveSourceSequence ?? am->LastUsedActionSequence));
     }
 
-    // The player's target, as the server delivers it; the player itself when the target isn't a
-    // registered BattleChara the client could deliver to.
-    private static GameObjectId DeliveryTarget(BattleCharaProxy player)
+    // The action's target (falling back to the current UI target, then the player itself when
+    // neither is a registered BattleChara the client could deliver to).
+    private static GameObjectId DeliveryTarget(BattleCharaProxy player, ulong targetId)
     {
-        var tgt = (GameObject*)(Plugin.TargetManager.Target?.Address ?? 0);
-        if (tgt == null) return player.GameObjectId;
         var cm = CharacterManager.Instance();
-        if (cm == null || cm->LookupBattleCharaByEntityId(tgt->EntityId) == null) return player.GameObjectId;
+        if (cm == null) return player.GameObjectId;
+        if (targetId != 0 && targetId != 0xE0000000)
+        {
+            var actionTarget = cm->LookupBattleCharaByEntityId((uint)targetId);
+            if (actionTarget != null) return ((GameObject*)actionTarget)->GetGameObjectId();
+        }
+        var tgt = (GameObject*)(Plugin.TargetManager.Target?.Address ?? 0);
+        if (tgt == null || cm->LookupBattleCharaByEntityId(tgt->EntityId) == null) return player.GameObjectId;
         return tgt->GetGameObjectId();
     }
 }

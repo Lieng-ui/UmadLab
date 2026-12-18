@@ -57,8 +57,7 @@ internal sealed class StatusEffect(ushort statusId, float duration, int stacks =
 {
     public void Apply(ActionContext ctx)
     {
-        ctx.Caster.RemoveStatus(statusId);
-        ctx.Caster.AddStatusParam(statusId, stacks, duration);
+        ctx.Caster.SetStatusParam(statusId, stacks, duration);
         if (ctx.Caster is ISimPartyMember member) HostReport.RoleStatus([member.Role], statusId, duration, stacks);
     }
 }
@@ -95,8 +94,7 @@ internal sealed class TargetStatusEffect(ushort statusId, float duration, int st
         foreach (var member in targets)
         {
             if (!member.IsAlive()) continue;
-            member.RemoveStatus(statusId);
-            member.AddStatusParam(statusId, stacks, duration);
+            member.SetStatusParam(statusId, stacks, duration);
             if (member is ISimPartyMember slot) roles.Add(slot.Role);
         }
         HostReport.RoleStatus(roles, statusId, duration, stacks);
@@ -111,8 +109,7 @@ internal sealed class EnemyStatusEffect(ushort statusId, float duration, int sta
         var enemies = ActionTargets.Hostile(ctx);
         foreach (var enemy in enemies)
         {
-            enemy.RemoveStatus(statusId);
-            enemy.AddStatusParam(statusId, stacks, duration);
+            enemy.SetStatusParam(statusId, stacks, duration);
         }
         Plugin.Multiplayer?.ReportAppliedEnemyStatus(enemies, statusId, duration, (ushort)stacks);
     }

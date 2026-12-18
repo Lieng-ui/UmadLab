@@ -805,8 +805,9 @@ internal static unsafe class JobActions
     }
 
     private static bool KeepsMeikyo(uint actionId)
-        => actionId is 7487 or 7488 or 7489 or 36965 or 36966 or 25781        // iaijutsu + Ogi Namikiri
-            or 16484 or 16485 or 16486 or 25782 or 36967 or 36968;            // Kaeshi mirrors
+        => actionId is 7486                                                     // Enpi
+            or 7487 or 7488 or 7489 or 36965 or 36966 or 25781                  // iaijutsu + Ogi Namikiri
+            or 16484 or 16485 or 16486 or 25782 or 36967 or 36968;              // Kaeshi mirrors
 
     // (job, Action-sheet PrimaryCostType) → the gauge(s) an action spends; PrimaryCostValue is
     // the amount. Covers every scalar job gauge, so spenders need NO per-action rows. Keyed on

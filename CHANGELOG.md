@@ -5,6 +5,17 @@
 
 ---
 
+## 0.3.3.2 — 2026-12-18
+
+<!-- 待补充：本版更新说明由维护者手写。
+内部提交摘要（仅供参考，确认对外措辞后删除本注释）：
+1. 新增 SimCharacter.SetStatusParam / SimStatus.SetDurationAndParam 原地刷新已有状态，避免先删后加触发 LoseEffect 闪烁。
+2. ActionEffectHandler 连击 ActionMarker 改投递给本地玩家自身（避免敌方目标失效导致连击断掉），并支持传递实际 targetId。
+3. UserActions 优化读条完成判定（支持帧卡顿墙钟兜底）与分发重入防抖（ActiveSourceSequence / dispatching）。
+4. 同步优化 CastTimeHandler、TimedGaugeHandler、InitialResourceConfig、JobActions 及武士/学者状态处理。 -->
+
+- 待补充
+
 ## 0.3.3.1 — 2026-12-12
 
 <!-- 待补充：本版更新说明由维护者手写。

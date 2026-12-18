@@ -215,15 +215,9 @@ internal static unsafe class InitialResourceApplier
         }
 
         if (sam.HasFugetsu)
-        {
-            player.RemoveStatus(1298);
-            player.AddStatusParam(1298, 0, 40f);
-        }
+            player.SetStatusParam(1298, 0, 40f);
         if (sam.HasFuka)
-        {
-            player.RemoveStatus(1299);
-            player.AddStatusParam(1299, 0, 40f);
-        }
+            player.SetStatusParam(1299, 0, 40f);
 
         var am = ActionManager.Instance();
         if (am != null)
@@ -247,21 +241,12 @@ internal static unsafe class InitialResourceApplier
         }
 
         if (rpr.HasSoulsow)
-        {
-            player.RemoveStatus(2594);
-            player.AddStatusParam(2594, 0, 0f);
-        }
+            player.SetStatusParam(2594, 0, 0f);
 
         if (rpr.EnhancedGibbetGallows == 1)
-        {
-            player.RemoveStatus(2588);
-            player.AddStatusParam(2588, 0, 60f);
-        }
+            player.SetStatusParam(2588, 0, 60f);
         else if (rpr.EnhancedGibbetGallows == 2)
-        {
-            player.RemoveStatus(2589);
-            player.AddStatusParam(2589, 0, 60f);
-        }
+            player.SetStatusParam(2589, 0, 60f);
 
         var am = ActionManager.Instance();
         if (am != null)

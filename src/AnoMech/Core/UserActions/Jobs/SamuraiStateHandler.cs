@@ -1,4 +1,5 @@
 using System;
+using System.Numerics;
 using System.Text;
 using AnoMech.Core;
 using AnoMech.Core.Native.Implementations;
@@ -59,7 +60,12 @@ internal sealed unsafe class SamuraiStateHandler : IUserActionHandler
                 case 36965: ClearTsubameReady(player); jgm->Samurai.Kaeshi = KaeshiAction.Goken;      jgm->Samurai.SenFlags = SenFlags.None; break; // Tendo Goken
                 case 36966: ClearTsubameReady(player); jgm->Samurai.Kaeshi = KaeshiAction.Setsugekka; jgm->Samurai.SenFlags = SenFlags.None; break; // Tendo Setsugekka
                 case 25781: jgm->Samurai.Kaeshi = KaeshiAction.Namikiri; break;   // Ogi Namikiri (no Sen)
-                case 7495: jgm->Samurai.SenFlags = SenFlags.None; break;          // Hagakure (converts Sen → Kenki)
+                case 7495:
+                    int senCount = BitOperations.PopCount((uint)jgm->Samurai.SenFlags);
+                    if (senCount > 0)
+                        jgm->Samurai.Kenki = (byte)Math.Min(100, jgm->Samurai.Kenki + senCount * 10);
+                    jgm->Samurai.SenFlags = SenFlags.None;
+                    break;          // Hagakure (converts Sen → Kenki)
                 // Kaeshi: Namikiri is independent of Tsubame-gaeshi ready statuses (3852 / 4216 / 4217 / 4218).
                 case 25782:
                     jgm->Samurai.Kaeshi = default;
@@ -81,18 +87,22 @@ internal sealed unsafe class SamuraiStateHandler : IUserActionHandler
                     $"has4218={player?.HasStatus(4218) == true}");
             }
 
-            // Meikyo waives the combo, and the tooltip keeps the buffs it would have granted: Gekko /
-            // Mangetsu still apply Fugetsu, Kasha / Oka still apply Fuka. The stack itself is spent by
-            // JobActionHandler -> JobActions.ClearStatuses ([1233] = AnyWeaponskill), not here.
-            if (viaMeikyo && player is { } p)
+            // Under Meikyo Shisui, Gekko/Mangetsu always grant/refresh Fugetsu and Kasha/Oka always
+            // grant/refresh Fuka — even if a Jinpu/Shifu combo was already active. The stack itself is
+            // spent by JobActionHandler -> JobActions.ClearStatuses ([1233] = AnyWeaponskill), not here.
+            if (meikyo && gainer && player is { } p)
             {
                 switch (actionId)
                 {
-                    case 7481 or 7484: p.AddStatus(1298, 40f); break;
-                    case 7482 or 7485: p.AddStatus(1299, 40f); break;
+                    case 7481 or 7484: p.SetStatusParam(1298, 0, 40f); break;
+                    case 7482 or 7485: p.SetStatusParam(1299, 0, 40f); break;
                 }
+            }
 
-                // Meikyo makes the weaponskill count as a combo finisher, so its Kenki bonus lands too.
+            // Only add Kenki when Meikyo waived the combo (when comboOk is true, JobActions' ComboEffect
+            // already grants the combo finisher Kenki bonus).
+            if (viaMeikyo)
+            {
                 int kenkiGain = actionId == 7480 ? 15 : 10;
                 jgm->Samurai.Kenki = (byte)Math.Min(100, jgm->Samurai.Kenki + kenkiGain);
             }
