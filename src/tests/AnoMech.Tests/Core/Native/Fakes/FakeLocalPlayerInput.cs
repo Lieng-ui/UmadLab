@@ -8,7 +8,7 @@ namespace AnoMech.Tests;
 // Nobody at the keyboard, unless a test holds a movement key.
 internal sealed class FakeLocalPlayerInput : ILocalPlayerInput
 {
-    public event Action<ActionType, uint, ulong>? ActionExecuted { add { } remove { } }
+    public event Action<ActionType, uint, ulong, ushort>? ActionExecuted { add { } remove { } }
 
     public bool MovementInputActive { get; set; }
     public bool IsJumping => false;

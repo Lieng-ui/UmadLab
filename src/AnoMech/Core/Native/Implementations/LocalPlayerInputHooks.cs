@@ -22,7 +22,7 @@ namespace AnoMech.Core.Native.Implementations;
 // ActionManagerEx.cs (which credit awgil's vnavmesh + bossmod).
 public sealed unsafe class LocalPlayerInputHooks : ILocalPlayerInput
 {
-    public event Action<ActionType, uint, ulong>? ActionExecuted;
+    public event Action<ActionType, uint, ulong, ushort>? ActionExecuted;
 
     // --- Player activity signals (read by SimPlayer to drive Party.Player.IsMoving/IsActing) ---
     // The engine's own per-frame movement sample (the signal bossmod reads): input intent, not a
@@ -250,6 +250,23 @@ public sealed unsafe class LocalPlayerInputHooks : ILocalPlayerInput
         ScanAndLogActiveStatuses();
     }
 
+    private const int StandardGcdRecastGroup = 57;
+
+    private static bool TryReadGcd57(ActionManager* self, ActionType actionType, uint actionId, out bool active, out float elapsed, out float total)
+    {
+        active = false;
+        elapsed = 0f;
+        total = 0f;
+        if (actionType != ActionType.Action) return false;
+        if (self->GetRecastGroup((int)actionType, actionId) != StandardGcdRecastGroup) return false;
+        var detail = self->GetRecastGroupDetail(StandardGcdRecastGroup);
+        if (detail == null) return true;
+        active = detail->IsActive;
+        elapsed = detail->Elapsed;
+        total = detail->Total;
+        return true;
+    }
+
     private bool UseActionDetour(ActionManager* self, ActionType actionType, uint actionId, ulong targetId, uint extraParam, ActionManager.UseActionMode mode, uint comboRouteId, bool* outOptAreaTargeted)
     {
         RecordRecentAction(actionId, actionType);
@@ -258,18 +275,29 @@ public sealed unsafe class LocalPlayerInputHooks : ILocalPlayerInput
         var ran = actionType == ActionType.Action ? self->GetAdjustedActionId(actionId) : actionId;
         if (AdjustActionStatus?.Invoke(actionType, ran, true) is > 0)
             return false;
-        var sequence = self->LastUsedActionSequence;
+        var seqBefore = self->LastUsedActionSequence;
+        var isGcd57 = TryReadGcd57(self, actionType, ran, out var gcdActiveBefore, out var gcdElapsedBefore, out var gcdTotalBefore);
         var result = useActionHook.Original(self, actionType, actionId, targetId, extraParam, mode, comboRouteId, outOptAreaTargeted);
-        var queued = result && Queued(self, actionId, ran, sequence);
+        var seqAfter = self->LastUsedActionSequence;
+        var executed = result && seqAfter != seqBefore;
         if (result)
         {
             actionUsedSincePoll = true;
-            // A press during the GCD succeeds by queueing; it runs later, through here again. Reporting
-            // it now would apply its effects before it runs and can leave it unusable when it does.
-            if (!queued)
+            // Only an action that actually advanced LastUsedActionSequence executed; queued/buffered
+            // presses during GCD leave it unchanged and must never trigger ActionExecuted early.
+            if (executed)
             {
+                if (isGcd57 && gcdActiveBefore && gcdTotalBefore > 0f && gcdElapsedBefore < gcdTotalBefore - 0.15f)
+                {
+                    var dAfter = self->GetRecastGroupDetail(StandardGcdRecastGroup);
+                    Core.DiagnosticLog.Warn($"[LocalPlayerInputHooks] UseAction advanced seq mid-GCD: action={actionId} ran={ran} mode={mode} seq={seqBefore}->{seqAfter} gcdBefore={gcdElapsedBefore:F3}/{gcdTotalBefore:F3} gcdAfter={(dAfter != null && dAfter->IsActive ? $"{dAfter->Elapsed:F3}/{dAfter->Total:F3}" : "inactive")}");
+                }
                 LastActionLocation = null;
-                ActionExecuted?.Invoke(actionType, ran, targetId);
+                ActionExecuted?.Invoke(actionType, ran, targetId, seqAfter);
+            }
+            else if (!Queued(self, actionId, ran, seqBefore))
+            {
+                Core.DiagnosticLog.Warn($"[LocalPlayerInputHooks] UseAction returned true without advancing seq (blocked): action={actionId} ran={ran} type={actionType} mode={mode} seq={seqAfter} queued={self->ActionQueued} queuedId={self->QueuedActionId}");
             }
         }
         return result;
@@ -282,13 +310,29 @@ public sealed unsafe class LocalPlayerInputHooks : ILocalPlayerInput
     private bool UseActionLocationDetour(ActionManager* self, ActionType actionType, uint actionId, ulong targetId, Vector3* location, uint extraParam, byte a7)
     {
         var ran = actionType == ActionType.Action ? self->GetAdjustedActionId(actionId) : actionId;
+        var seqBefore = self->LastUsedActionSequence;
+        var isGcd57 = TryReadGcd57(self, actionType, ran, out var gcdActiveBefore, out var gcdElapsedBefore, out var gcdTotalBefore);
         var result = useActionLocationHook.Original(self, actionType, actionId, targetId, location, extraParam, a7);
+        var seqAfter = self->LastUsedActionSequence;
+        var executed = result && seqAfter != seqBefore;
         if (result)
         {
             actionUsedSincePoll = true;
-            var isGroundTarget = actionType == ActionType.Action && Natives.Data?.Action(ran)?.TargetArea == true;
-            LastActionLocation = isGroundTarget && location != null ? *location : null;
-            ActionExecuted?.Invoke(actionType, ran, targetId);
+            if (executed)
+            {
+                if (isGcd57 && gcdActiveBefore && gcdTotalBefore > 0f && gcdElapsedBefore < gcdTotalBefore - 0.15f)
+                {
+                    var dAfter = self->GetRecastGroupDetail(StandardGcdRecastGroup);
+                    Core.DiagnosticLog.Warn($"[LocalPlayerInputHooks] UseActionLocation advanced seq mid-GCD: action={actionId} ran={ran} seq={seqBefore}->{seqAfter} gcdBefore={gcdElapsedBefore:F3}/{gcdTotalBefore:F3} gcdAfter={(dAfter != null && dAfter->IsActive ? $"{dAfter->Elapsed:F3}/{dAfter->Total:F3}" : "inactive")}");
+                }
+                var isGroundTarget = actionType == ActionType.Action && Natives.Data?.Action(ran)?.TargetArea == true;
+                LastActionLocation = isGroundTarget && location != null ? *location : null;
+                ActionExecuted?.Invoke(actionType, ran, targetId, seqAfter);
+            }
+            else
+            {
+                Core.DiagnosticLog.Warn($"[LocalPlayerInputHooks] UseActionLocation returned true without advancing seq (blocked): action={actionId} ran={ran} type={actionType} seq={seqAfter} queued={self->ActionQueued} queuedId={self->QueuedActionId}");
+            }
         }
         return result;
     }

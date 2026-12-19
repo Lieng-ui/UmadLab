@@ -143,9 +143,16 @@ public sealed unsafe class UserActions : IUserActions
         ResolvePendingCast();
     }
 
-    private void OnActionExecuted(ActionType actionType, uint actionId, ulong targetId)
+    private void OnActionExecuted(ActionType actionType, uint actionId, ulong targetId, ushort seq)
     {
-        if (!SimActive || dispatching) return;
+        if (!SimActive || dispatching)
+        {
+            processedSeq = seq;
+            return;
+        }
+        if (seq == processedSeq) return; // already handled (e.g. UseAction wrapper after inner UseActionLocation)
+        processedSeq = seq;
+
         var am = ActionManager.Instance();
         if (am == null) return;
 
@@ -155,10 +162,6 @@ public sealed unsafe class UserActions : IUserActions
         // finished cast first so buffs/combos/clears always run in true execution order.
         if (pendingResolve && (bc == null || !bc->CastInfo.IsCasting || bc->CastInfo.ActionId != pendingAction))
             ResolvePendingCast();
-
-        var seq = am->LastUsedActionSequence;
-        if (seq == processedSeq) return; // queued press / re-entrant fire — already handled
-        processedSeq = seq;
 
         // Effects resolve when the cast finishes. Instant (or made instant) → now; a real cast bar
         // this action started → deferred to completion (see ResolvePendingCast). The ActionId match
