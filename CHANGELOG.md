@@ -7,12 +7,7 @@
 
 ## 0.3.3.3 — 2026-12-19
 
-<!-- 待补充：本版更新说明由维护者手写。
-内部提交摘要（仅供参考，确认对外措辞后删除本注释）：
-1. LocalPlayerInputHooks / ILocalPlayerInput：ActionExecuted 新增 seq 参数，严格以 LastUsedActionSequence 实际推进（seqAfter != seqBefore）作为动作真实执行的判据，避免 GCD 期间排队/缓冲按键提前触发技能效果；补充 GCD 中途推进 seq 与未推进 seq 的诊断告警日志。
-2. UserActions：OnActionExecuted 直接使用传入的 seq 去重（覆盖 UseAction 包裹 UseActionLocation 等重复触发场景），在 SimActive 未开启或 dispatching 期间同步更新 processedSeq。 -->
-
-- 待补充
+- 重构连击逻辑，增加全局预输入策略
 
 ## 0.3.3.2 — 2026-12-18
 
