@@ -69,13 +69,12 @@ internal sealed class UmadP3FullBlackHoleAi
         world.Events.Add(At(34.4f), () => PullTether(playerIndex: 4));
         world.Events.Add(At(34.4f), () => PullTether(playerIndex: 0));
 
-        ai.Move(At(37.6f), PullExdeathOutForThunder, sprint: true);
-        ai.Move(At(39.45f), MoveMtClearOfFirstThunder, sprint: true);
-        world.Events.Add(At(39.4f), ResolveFirstThunder);
-        ai.Move(At(43.19f), SwapFirstThunderTanks);
-
         {
             var (set1First, set1Second) = ThunderIIIPlanning.Roles(state.ThunderSet1);
+            world.Events.Add(At(39.40f), CenterFirstThunderTankOnExdeath);
+            ai.Move(At(39.45f), MoveMtClearOfFirstThunder, sprint: true);
+            world.Events.Add(At(42.10f), CenterFirstThunderTankOnExdeath);
+            ai.Move(At(43.19f), SwapFirstThunderTanks);
             ScheduleThunderClearance(At(39.5f), At(43.19f), At(43.5f), At(46.2f), set1First, set1Second);
         }
         ai.Move(At(46.5f), DodgeEdict);
@@ -95,13 +94,13 @@ internal sealed class UmadP3FullBlackHoleAi
         world.Events.Add(At(69f), () => GrabHandoffTether(tetherIndex: 1, playerIndex: 1, intercept: 2.5f, holdUntil: At(72.6f)));
         world.Events.Add(At(71.2f), () => PullTether(playerIndex: 1));
         ai.Move(At(73.1f), DodgeEdictAndLookUpon, sprint: true);
-        ai.Move(At(79.6f), PullExdeathForSecondThunder, sprint: true);
-        world.Events.Add(At(81.5f), ResolveSecondThunder);
-        ai.Move(At(84.2f), SwapSecondThunderTanksKeepChaosCentered, sprint: true);
-
         {
             var (set2First, set2Second) = ThunderIIIPlanning.Roles(state.ThunderSet2);
-            ScheduleThunderClearance(At(80.5f), At(84.2f), At(84.6f), At(87.5f), set2First, set2Second);
+            world.Events.Add(At(79.6f), CenterSecondThunderTankOnExdeath);
+            ai.Move(At(79.65f), MovePartyClearOfSecondThunder, sprint: true);
+            world.Events.Add(At(83.35f), CenterSecondThunderTankOnExdeath);
+            ai.Move(At(84.2f), SwapSecondThunderTanksKeepChaosCentered, sprint: true);
+            ScheduleThunderClearance(At(80.5f), At(84.2f), At(85.6f), At(87.5f), set2First, set2Second);
         }
         ai.Move(At(88f), StackCentre);
         world.Events.Add(At(92.3f), () => GrabNewTether(tetherIndex: 0, playerIndex: 5, holdUntil: At(96.7f)));
@@ -232,45 +231,46 @@ internal sealed class UmadP3FullBlackHoleAi
     private const float ThunderBusterRadius = 8f;
     private const float ThunderClearDistance = 10f;
 
-    private IAiMove PullExdeathOutForThunder()
-    {
-        var coords = new Vector2?[8];
-        // 若拉小艾的T此时正牵着第1轮第2炮黑洞线（39.33s才结算），切勿在37.6s提前拉走以免扫穿人群；
-        // 39.4s 的 ResolveFirstThunder 会在黑洞炮结算后立即接管4暴雷走位
-        if (TetherHeldBy(world.Party.Get(exdeathTank)) is not null)
-            return AiMove.Create(coords).NaturalOrder();
-        var exPos = state.ScenarioObjects.Exdeath is { } ex
-            ? new Vector2(ex.Position.X, ex.Position.Z)
-            : new Vector2(0f, 6f);
-        var outDir = exPos.LengthSquared() > 1f ? Vector2.Normalize(exPos) : new Vector2(0f, 1f);
-        coords[(int)exdeathTank] = outDir * MathF.Min(14.5f + bossFollowStopOffset, ArenaRadius - 1.5f);
-        return AiMove.Create(coords).NaturalOrder();
-    }
-
     private IAiMove MoveMtClearOfFirstThunder()
     {
-        var exPos = state.ScenarioObjects.Exdeath is { } ex
-            ? new Vector2(ex.Position.X, ex.Position.Z)
-            : new Vector2(0f, 6f);
-        var outDir = exPos.LengthSquared() > 1f ? Vector2.Normalize(exPos) : new Vector2(0f, 1f);
         var (first, _) = ThunderIIIPlanning.Roles(state.ThunderSet1);
         var otherTank = first == PartyRole.MainTank ? PartyRole.OffTank : PartyRole.MainTank;
+        var exPos = state.ScenarioObjects.Exdeath is { } ex
+            ? new Vector2(ex.Position.X, ex.Position.Z)
+            : Vector2.Zero;
+        var otherPos = world.Party.Get(otherTank) is { } other
+            ? new Vector2(other.Position.X, other.Position.Z)
+            : exPos;
         var coords = new Vector2?[8];
-        coords[(int)otherTank] = -outDir * 3.5f;
+        coords[(int)otherTank] = PickThunderSafeSpot(exPos, otherPos, 11.5f);
         return AiMove.Create(coords).NaturalOrder();
     }
 
-    private IAiMove PullExdeathForSecondThunder()
+    private IAiMove MovePartyClearOfSecondThunder()
     {
+        var (first, _) = ThunderIIIPlanning.Roles(state.ThunderSet2);
         var exPos = state.ScenarioObjects.Exdeath is { } ex
             ? new Vector2(ex.Position.X, ex.Position.Z)
-            : new Vector2(0f, 6f);
-        var outDir = exPos.LengthSquared() > 1f ? Vector2.Normalize(exPos) : new Vector2(0f, 1f);
+            : Vector2.Zero;
         var coords = new Vector2?[8];
-        coords[(int)exdeathTank] = outDir * MathF.Min(11.2f + bossFollowStopOffset, ArenaRadius - 1.5f);
-        coords[(int)chaosTank] = -outDir * 3.0f;
-        for (int i = 2; i < 8; i++)
-            coords[i] = -outDir * 5.0f;
+        for (int i = 0; i < 8; i++)
+        {
+            var role = (PartyRole)i;
+            if (role == first) continue;
+            if (world.Party.Get(i) is not { } member || !member.IsAlive()) continue;
+            var pos = new Vector2(member.Position.X, member.Position.Z);
+            if (role == chaosTank)
+            {
+                var preferredPos = exPos.LengthSquared() > 1f
+                    ? exPos + Vector2.Normalize(-exPos) * 11.5f
+                    : pos;
+                coords[i] = PickThunderSafeSpot(exPos, preferredPos, 11.5f);
+            }
+            else if (Vector2.DistanceSquared(pos, exPos) < 11.0f * 11.0f)
+            {
+                coords[i] = PickThunderSafeSpot(exPos, pos, 11.5f);
+            }
+        }
         return AiMove.Create(coords).NaturalOrder();
     }
 
@@ -289,40 +289,38 @@ internal sealed class UmadP3FullBlackHoleAi
             : new Vector2(0f, 7.4f);
         var diff = exPos - chaosPos;
         var dir = diff.LengthSquared() > 0.25f ? Vector2.Normalize(diff) : new Vector2(0f, 1f);
-        var ct = world.Party.Get(chaosTank);
-        var chaosStop = (state.ScenarioObjects.Chaos?.HitboxRadius ?? 0f) + (ct?.HitboxRadius ?? 0f);
-        if (chaosStop < 1.0f) chaosStop = 6.0f;
-        chaosStop += bossFollowStopOffset;
-        var ctDist = MathF.Min(chaosStop - 0.35f, diff.Length());
-        var ctSpot = chaosPos + dir * ctDist;
-        var etSpot = exPos + dir * 10.5f;
-        if (etSpot.Length() > ArenaRadius - 1f)
-            etSpot = Vector2.Normalize(etSpot) * (ArenaRadius - 1f);
+        var ctSpot = exPos;
+        var etSpot = PickThunderSafeSpot(exPos, exPos, exPos + dir * 11.5f, 11.5f);
 
         var coords = new Vector2?[8];
         coords[(int)chaosTank] = ctSpot;
         coords[(int)exdeathTank] = etSpot;
         for (int i = 2; i < 8; i++)
-            coords[i] = chaosPos - dir * 5.2f;
+        {
+            if (world.Party.Get(i) is not { } member || !member.IsAlive()) continue;
+            var pos = new Vector2(member.Position.X, member.Position.Z);
+            if (Vector2.DistanceSquared(pos, exPos) < 11.0f * 11.0f)
+                coords[i] = PickThunderSafeSpot(exPos, pos, 11.5f);
+        }
         return AiMove.Create(coords).NaturalOrder();
     }
 
-    private void ResolveFirstThunder()
+    private void CenterFirstThunderTankOnExdeath()
     {
-        if (state.ScenarioObjects.Exdeath is not { } exdeath) return;
+        if (state.ScenarioObjects.Exdeath is not { } exdeath || !exdeath.IsAlive()) return;
         var (first, _) = ThunderIIIPlanning.Roles(state.ThunderSet1);
         if (world.Party.Get((int)first) is not { } firstMember || !firstMember.IsAlive() || !world.Party.IsBotDriven(firstMember)) return;
-        (firstMember as ISimPartyMember)?.UseSprint(3.5f);
-        firstMember.Follow(exdeath, speed: AiManager.SprintSpeed);
+        (firstMember as ISimPartyMember)?.UseSprint(2.0f);
+        firstMember.MoveTo(new Vector3(exdeath.Position.X, 0f, exdeath.Position.Z), speed: AiManager.SprintSpeed);
     }
 
-    private void ResolveSecondThunder()
+    private void CenterSecondThunderTankOnExdeath()
     {
-        if (state.ScenarioObjects.Exdeath is not { } exdeath) return;
+        if (state.ScenarioObjects.Exdeath is not { } exdeath || !exdeath.IsAlive()) return;
         var (first, _) = ThunderIIIPlanning.Roles(state.ThunderSet2);
         if (world.Party.Get((int)first) is not { } firstMember || !firstMember.IsAlive() || !world.Party.IsBotDriven(firstMember)) return;
-        (firstMember as ISimPartyMember)?.UseSprint(3.0f);
-        firstMember.Follow(exdeath, speed: AiManager.SprintSpeed);
+        (firstMember as ISimPartyMember)?.UseSprint(2.0f);
+        firstMember.MoveTo(new Vector3(exdeath.Position.X, 0f, exdeath.Position.Z), speed: AiManager.SprintSpeed);
     }
 
     private IAiMove SwapThunderTanks(ThunderIIIAssignment plan)
@@ -342,59 +340,104 @@ internal sealed class UmadP3FullBlackHoleAi
     private IAiMove SwapFirstThunderTanks() => SwapThunderTanks(state.ThunderSet1);
     private IAiMove SwapSecondThunderTanks() => SwapThunderTanks(state.ThunderSet2);
 
-    private void EnforceThunderClearanceOnce(PartyRole first, PartyRole? second)
+    private void EnforceThunderClearanceOnce(PartyRole first, PartyRole? second, bool clearSecond = true)
     {
+        if (state.ScenarioObjects.Exdeath is not { } exdeath || !exdeath.IsAlive()) return;
+        var bossPos = new Vector2(exdeath.Position.X, exdeath.Position.Z);
+        var firstMember = world.Party.Get((int)first);
+        var firstAlive = firstMember is not null && firstMember.IsAlive();
+        var firstPos = firstAlive ? new Vector2(firstMember!.Position.X, firstMember.Position.Z) : Vector2.Zero;
+        var firstAtBoss = firstAlive && (firstPos - bossPos).LengthSquared() <= 36f;
 
-        if (second is { } secondRole
-            && world.Party.Get((int)first) is { } firstMember && firstMember.IsAlive()
-            && world.Party.Get((int)secondRole) is { } secondMember && secondMember.IsAlive())
+        if (clearSecond
+            && firstAtBoss
+            && second is { } secondRole
+            && world.Party.Get((int)secondRole) is { } secondMember && secondMember.IsAlive()
+            && world.Party.IsBotDriven(secondMember))
         {
-            var firstPos = new Vector2(firstMember.Position.X, firstMember.Position.Z);
             var secondPos = new Vector2(secondMember.Position.X, secondMember.Position.Z);
-            var offset = secondPos - firstPos;
-            if (offset.LengthSquared() < ThunderClearDistance * ThunderClearDistance)
+            var bossDistSq = (secondPos - bossPos).LengthSquared();
+            var firstDistSq = (secondPos - firstPos).LengthSquared();
+            if (bossDistSq < ThunderClearDistance * ThunderClearDistance || firstDistSq < ThunderClearDistance * ThunderClearDistance)
             {
-                var away = firstPos.LengthSquared() > 1e-4f ? Vector2.Normalize(-firstPos) : new Vector2(0f, -1f);
-                var seat = firstPos + RotateVec(away, MathF.PI / 2f) * ThunderClearDistance;
-
-                var seatClearRadius = ArenaRadius - 1f;
-                if (seat.LengthSquared() > seatClearRadius * seatClearRadius)
-                    seat = seat.LengthSquared() > 1e-4f ? Vector2.Normalize(seat) * seatClearRadius : seat;
-                if (world.Party.IsBotDriven(secondMember))
-                    secondMember.MoveTo(new Vector3(seat.X, 0f, seat.Y));
+                var primary = firstDistSq < bossDistSq ? firstPos : bossPos;
+                var secondary = firstDistSq < bossDistSq ? bossPos : firstPos;
+                var seat = PickThunderSafeSpot(primary, secondary, secondPos, 11.5f);
+                (secondMember as ISimPartyMember)?.UseSprint(2.0f);
+                secondMember.MoveTo(new Vector3(seat.X, 0f, seat.Y), speed: AiManager.SprintSpeed);
             }
         }
 
-        if (state.ScenarioObjects.Exdeath is { } exdeath && exdeath.IsAlive())
+        for (int i = 0; i < 8; i++)
         {
-            var bossPos = new Vector2(exdeath.Position.X, exdeath.Position.Z);
-            for (int i = 0; i < 8; i++)
-            {
-                var role = (PartyRole)i;
-                if (role == first || (second is { } sec && role == sec)) continue;
-                if (world.Party.Get(i) is not { } member || !member.IsAlive() || !world.Party.IsBotDriven(member)) continue;
-                var pos = new Vector2(member.Position.X, member.Position.Z);
-                var offset = pos - bossPos;
-                if (offset.LengthSquared() >= ThunderClearDistance * ThunderClearDistance) continue;
-                var dir = role == chaosTank && bossPos.LengthSquared() > 1f
-                    ? Vector2.Normalize(-bossPos)
-                    : (offset.LengthSquared() > 1e-4f ? Vector2.Normalize(offset) : new Vector2(1f, 0f));
-                var target = bossPos + dir * ThunderClearDistance;
-
-                var clearRadius = ArenaRadius - 1f;
-                if (target.LengthSquared() > clearRadius * clearRadius)
-                    target = target.LengthSquared() > 1e-4f ? Vector2.Normalize(target) * clearRadius : target;
-                member.MoveTo(new Vector3(target.X, 0f, target.Y));
-            }
+            var role = (PartyRole)i;
+            if (role == first || (second is { } sec && role == sec)) continue;
+            if (world.Party.Get(i) is not { } member || !member.IsAlive() || !world.Party.IsBotDriven(member)) continue;
+            var pos = new Vector2(member.Position.X, member.Position.Z);
+            var bossDistSq = (pos - bossPos).LengthSquared();
+            var firstDistSq = firstAtBoss ? (pos - firstPos).LengthSquared() : float.PositiveInfinity;
+            if (bossDistSq >= ThunderClearDistance * ThunderClearDistance && firstDistSq >= ThunderClearDistance * ThunderClearDistance) continue;
+            var primary = firstDistSq < bossDistSq ? firstPos : bossPos;
+            var secondary = firstAtBoss ? (firstDistSq < bossDistSq ? bossPos : firstPos) : bossPos;
+            var target = PickThunderSafeSpot(primary, secondary, pos, 11.5f);
+            (member as ISimPartyMember)?.UseSprint(2.0f);
+            member.MoveTo(new Vector3(target.X, 0f, target.Y), speed: AiManager.SprintSpeed);
         }
+    }
+
+    private Vector2 PickThunderSafeSpot(Vector2 anchor, Vector2 current, float minDist)
+        => PickThunderSafeSpot(anchor, anchor, current, minDist);
+
+    private Vector2 PickThunderSafeSpot(Vector2 primary, Vector2 secondary, Vector2 current, float minDist)
+    {
+        var maxRadius = ArenaRadius - 1.5f;
+        var maxRadiusSq = maxRadius * maxRadius;
+        var minClearSq = ThunderClearDistance * ThunderClearDistance;
+        var offset = current - primary;
+        var baseDir = offset.LengthSquared() > 1e-4f
+            ? Vector2.Normalize(offset)
+            : (primary.LengthSquared() > 1f ? Vector2.Normalize(-primary) : new Vector2(0f, 1f));
+
+        bool IsValid(Vector2 p) =>
+            p.LengthSquared() <= maxRadiusSq
+            && Vector2.DistanceSquared(p, primary) >= minClearSq
+            && Vector2.DistanceSquared(p, secondary) >= minClearSq;
+
+        var direct = world.Obstacles.ClampOutside(primary + baseDir * minDist, margin: 1.5f);
+        if (IsValid(direct))
+            return direct;
+
+        for (var step = 1; step <= 5; step++)
+        {
+            var angle = step * (MathF.PI / 6f);
+            var candL = world.Obstacles.ClampOutside(primary + RotateVec(baseDir, angle) * minDist, margin: 1.5f);
+            var candR = world.Obstacles.ClampOutside(primary + RotateVec(baseDir, -angle) * minDist, margin: 1.5f);
+            var okL = IsValid(candL);
+            var okR = IsValid(candR);
+            if (okL && okR)
+                return Vector2.DistanceSquared(candL, current) <= Vector2.DistanceSquared(candR, current) ? candL : candR;
+            if (okL) return candL;
+            if (okR) return candR;
+        }
+
+        var toCenter = primary.LengthSquared() > 1f ? Vector2.Normalize(-primary) : new Vector2(0f, 1f);
+        var inward = world.Obstacles.ClampOutside(primary + toCenter * minDist, margin: 1.5f);
+        if (Vector2.DistanceSquared(inward, secondary) < minClearSq)
+        {
+            var secToCenter = secondary.LengthSquared() > 1f ? Vector2.Normalize(-secondary) : toCenter;
+            inward = world.Obstacles.ClampOutside(secondary + secToCenter * minDist, margin: 1.5f);
+        }
+        if (inward.LengthSquared() > maxRadiusSq)
+            inward = Vector2.Normalize(inward) * maxRadius;
+        return inward;
     }
 
     private const float ThunderClearanceInterval = 0.4f;
 
-    private void ScheduleThunderClearance(float fromTime, float swapStart, float swapLand, float toTime, PartyRole first, PartyRole? second)
+    private void ScheduleThunderClearance(float fromTime, float swapStart, float swapLand, float toTime, PartyRole first, PartyRole? second, bool clearSecond = true)
     {
         for (var t = fromTime; t < swapStart; t += ThunderClearanceInterval)
-            world.Events.Add(t, () => EnforceThunderClearanceOnce(first, second));
+            world.Events.Add(t, () => EnforceThunderClearanceOnce(first, second, clearSecond));
         var postSwapExcluded = second ?? first;
         for (var t = swapLand; t <= toTime; t += ThunderClearanceInterval)
             world.Events.Add(t, () => EnforceThunderClearanceOnce(postSwapExcluded, null));

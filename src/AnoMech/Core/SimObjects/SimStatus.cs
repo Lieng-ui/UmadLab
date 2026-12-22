@@ -79,6 +79,19 @@ public sealed class SimStatus : ISimObject
         if (elapsed >= duration) End(StatusLossReason.Expired);
     }
 
+    internal bool AdvanceTime(float seconds)
+    {
+        if (!IsActive || duration <= 0f || seconds <= 0f) return false;
+        elapsed += seconds;
+        if (elapsed >= duration)
+        {
+            End(null);
+            return true;
+        }
+        if (Slot >= 0 && !Hidden) target.StatusListChanged();
+        return true;
+    }
+
     public void Despawn() => End(StatusLossReason.Removed);
 
     // A null reason raises nothing: the character itself is going away, or leaving the run.

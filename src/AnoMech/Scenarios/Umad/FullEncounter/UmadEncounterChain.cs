@@ -6,6 +6,7 @@ using AnoMech.Core;
 using AnoMech.Core.Game;
 using AnoMech.Core.Game.Party;
 using AnoMech.Core.Native.Implementations;
+using AnoMech.Core.SimObjects;
 using AnoMech.Scenarios;
 using AnoMech.Scenarios.Umad.P1Full;
 using AnoMech.Scenarios.Umad.P2Full;
@@ -539,7 +540,7 @@ public sealed class UmadEncounterChain : IDisposable
             if (restoreCheckpoint is not null)
             {
                 restoreCheckpoint.TryRestore(game.Player);
-                if (countdownToApply > 0f)
+                if (countdownToApply > 0f && !restoreCheckpoint.SkipPostCountdownRestore)
                     game.World.Events.Add(countdownToApply, () => restoreCheckpoint.TryRestore(game.Player));
                 notify?.Invoke($"[UmadChain] 已读档回到 {Stages[stageIndex].Label} 开头（Buff {restoreCheckpoint.Statuses.Length} / 冷却中 {restoreCheckpoint.ActiveCooldownCount}），{countdownToApply:F0}s 倒数后开战。");
             }
@@ -549,9 +550,28 @@ public sealed class UmadEncounterChain : IDisposable
                 {
                     var skipped = GetP2ToP3SkippedCutsceneSec();
                     if (skipped > 0.1f)
-                        AdvancePlayerCooldowns(skipped);
+                        AdvancePlayerTransitionState(skipped, game.Player);
                 }
-                checkpoints[stageIndex] = EncounterCheckpoint.CaptureCurrent(stageIndex, Stages[stageIndex].Label, game.Player);
+
+                if (isChainedFollowup && stageIndex == 4)
+                {
+                    var p5LeadDelay = MathF.Max(0f, AnoMech.Scenarios.Umad.P5Full.UmadP5FullScenario.PreTargetableDurationSec - CheckpointCountdownSec);
+                    checkpoints[stageIndex] = EncounterCheckpoint
+                        .CaptureCurrent(stageIndex, Stages[stageIndex].Label, game.Player)
+                        .AdvanceBy(p5LeadDelay, skipPostCountdownRestore: true);
+                    if (p5LeadDelay > 0.1f)
+                    {
+                        game.World.Events.Add(p5LeadDelay, () =>
+                        {
+                            if (!active || currentStageIndex != stageIndex || game.Player is null || game.Player.Dead) return;
+                            checkpoints[stageIndex] = EncounterCheckpoint.CaptureCurrent(stageIndex, Stages[stageIndex].Label, game.Player, skipPostCountdownRestore: true);
+                        });
+                    }
+                }
+                else
+                {
+                    checkpoints[stageIndex] = EncounterCheckpoint.CaptureCurrent(stageIndex, Stages[stageIndex].Label, game.Player);
+                }
             }
             DiagnosticLog.Info(
                 $"[UmadChain] {modeLabel} P{stageIndex + 1} ({scenario.Name}), role={SelectedRole?.ToString() ?? "Auto"}, solo={SoloMode}, cd={countdownToApply:F0}s, waymark={waymarkIdx}, keepState={keepPlayerState}, restore={(restoreCheckpoint is not null)}");
@@ -674,7 +694,7 @@ public sealed class UmadEncounterChain : IDisposable
     internal void OnMultiplayerStageStarted(bool isChainedFollowup, float advanceCooldownsSec)
     {
         if (isChainedFollowup && advanceCooldownsSec > 0.1f)
-            AdvancePlayerCooldowns(advanceCooldownsSec);
+            AdvancePlayerTransitionState(advanceCooldownsSec, game.Player);
     }
 
     private static void SetPropertyIfWritable<T>(object target, string propertyName, T value)
@@ -684,32 +704,45 @@ public sealed class UmadEncounterChain : IDisposable
             prop.SetValue(target, value);
     }
 
-    private static unsafe void AdvancePlayerCooldowns(float seconds)
+    private static unsafe void AdvancePlayerTransitionState(float seconds, SimPlayer? player)
     {
         if (seconds <= 0f) return;
         var am = ActionManager.Instance();
-        if (am == null) return;
-
         var adjusted = 0;
-        for (var i = 0; i < RecastGroupCount; i++)
+        if (am != null)
         {
-            var recast = am->GetRecastGroupDetail(i);
-            if (recast == null || !recast->IsActive) continue;
-            var nextElapsed = recast->Elapsed + seconds;
-            if (nextElapsed >= recast->Total)
+            for (var i = 0; i < RecastGroupCount; i++)
             {
-                recast->IsActive = false;
-                recast->Elapsed = 0f;
-                recast->Total = 0f;
+                var recast = am->GetRecastGroupDetail(i);
+                if (recast == null || !recast->IsActive) continue;
+                var nextElapsed = recast->Elapsed + seconds;
+                if (nextElapsed >= recast->Total)
+                {
+                    recast->IsActive = false;
+                    recast->Elapsed = 0f;
+                    recast->Total = 0f;
+                }
+                else
+                {
+                    recast->Elapsed = nextElapsed;
+                }
+                adjusted++;
             }
-            else
+
+            if (am->Combo.Timer > 0f)
             {
-                recast->Elapsed = nextElapsed;
+                am->Combo.Timer -= seconds;
+                if (am->Combo.Timer <= 0f)
+                {
+                    am->Combo.Timer = 0f;
+                    am->Combo.Action = 0u;
+                }
             }
-            adjusted++;
         }
 
-        DiagnosticLog.Info($"[UmadChain] P2->P3 跳过动画补偿冷却 -{seconds:F2}s（共调整 {adjusted} 个冷却组）");
+        var adjustedBuffs = player?.AdvanceStatuses(seconds) ?? 0;
+
+        DiagnosticLog.Info($"[UmadChain] P2->P3 跳过动画补偿 -{seconds:F2}s（冷却组 {adjusted} 个，Buff {adjustedBuffs} 个）");
     }
 
     public void Dispose()

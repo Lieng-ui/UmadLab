@@ -54,16 +54,16 @@ public sealed class UmadP3FullAi : IScenarioAi<UmadP3FullState>
         ai.Move(cd + T0 + LcBase + 17.5f, StackForCyclones, arrivalTime: cd + T0 + LcBase + 19.6f);
         ai.Move(cd + T0 + LcBase + 20.15f, LimitCutChargeSpots, jitter: 0.08f, sprint: true);
 
-        ai.Move(cd + T0 + LcBase + 32.7f, () => PostLcThunderClear(state.Thunder2FirstTank, state.Thunder2SecondTank), arrivalTime: cd + T0 + LcBase + 37.5f);
-        world.Events.Add(cd + T0 + LcBase + 33.6f, () => TankOntoExdeath(state.Thunder2FirstTank));
-        ai.Move(cd + T0 + LcBase + 38.9f, () => SwapPostLcThunderTanks(state.Thunder2FirstTank, state.Thunder2SecondTank), arrivalTime: cd + T0 + LcBase + 41.2f);
-        SchedulePostLcThunderClearance(cd + T0 + LcBase + 36.5f, cd + T0 + LcBase + 38.9f, cd + T0 + LcBase + 42.2f, state.Thunder2FirstTank, state.Thunder2SecondTank);
+        ai.Move(cd + T0 + LcBase + 33.40f, () => PostLcThunderClear(state.Thunder2FirstTank, state.Thunder2SecondTank), sprint: true);
+        world.Events.Add(cd + T0 + LcBase + 33.40f, () => TankOntoExdeath(state.Thunder2FirstTank));
+        ai.Move(cd + T0 + LcBase + 38.80f, () => SwapPostLcThunderTanks(state.Thunder2FirstTank, state.Thunder2SecondTank), sprint: true);
+        SchedulePostLcThunderClearance(cd + T0 + LcBase + 36.5f, cd + T0 + LcBase + 38.80f, cd + T0 + LcBase + 40.45f, cd + T0 + LcBase + 41.70f, state.Thunder2FirstTank, state.Thunder2SecondTank);
         ai.Move(cd + T0 + LcBase + 42.4f, PostLcDecisiveSpots, jitter: 0.12f, sprint: true);
         ai.Move(cd + T0 + LcBase + 43.55f, PostLcDecisiveSpots, jitter: 0.08f, sprint: true);
-        ai.Move(cd + T0 + LcBase + 50.0f, () => PostLcThunderClear(state.Thunder3FirstTank, state.Thunder3SecondTank), arrivalTime: cd + T0 + LcBase + 54.8f);
-        world.Events.Add(cd + T0 + LcBase + 50.9f, () => TankOntoExdeath(state.Thunder3FirstTank));
-        ai.Move(cd + T0 + LcBase + 56.15f, () => SwapPostLcThunderTanks(state.Thunder3FirstTank, state.Thunder3SecondTank), arrivalTime: cd + T0 + LcBase + 58.4f);
-        SchedulePostLcThunderClearance(cd + T0 + LcBase + 53.8f, cd + T0 + LcBase + 56.15f, cd + T0 + LcBase + 59.5f, state.Thunder3FirstTank, state.Thunder3SecondTank);
+        ai.Move(cd + T0 + LcBase + 50.85f, () => PostLcThunderClear(state.Thunder3FirstTank, state.Thunder3SecondTank), sprint: true);
+        world.Events.Add(cd + T0 + LcBase + 50.85f, () => TankOntoExdeath(state.Thunder3FirstTank));
+        ai.Move(cd + T0 + LcBase + 56.05f, () => SwapPostLcThunderTanks(state.Thunder3FirstTank, state.Thunder3SecondTank), sprint: true);
+        SchedulePostLcThunderClearance(cd + T0 + LcBase + 53.8f, cd + T0 + LcBase + 56.05f, cd + T0 + LcBase + 57.70f, cd + T0 + LcBase + 59.00f, state.Thunder3FirstTank, state.Thunder3SecondTank);
         blackHoleAi.RunAt(state.BlackHole, world, cd + T0 + UmadP3FullScenario.BlackHoleBaseSec, state.BuildBlackHolePrioritySeats(), state.Decisive2ChaosTank, state.Decisive2ExdeathTank, state.BossFollowStopOffset);
     }
 
@@ -290,14 +290,15 @@ public sealed class UmadP3FullAi : IScenarioAi<UmadP3FullState>
             : (world.Party.Get(firstTank) is { } ft ? Flat(ft.Position) : OnCircle2(Hold, 8.0f));
         var toCenter = exPos.LengthSquared() > 1f ? Vector2.Normalize(-exPos) : new Vector2(0f, 1f);
         var standby = exPos + toCenter * 10.5f;
-        if (standby.Length() > 17.5f) standby = Vector2.Normalize(standby) * 17.5f;
+        if (standby.Length() > 18.5f) standby = Vector2.Normalize(standby) * 18.5f;
         coords[(int)secondTank] = standby;
         for (var slot = 2; slot < 8; slot++)
         {
-            var baseSpot = exPos + toCenter * 11.5f;
-            if (baseSpot.Length() > 16.5f) baseSpot = Vector2.Normalize(baseSpot) * 16.5f;
+            var baseSpot = exPos + toCenter * 12.5f;
             var perp = new Vector2(-toCenter.Y, toCenter.X);
-            coords[slot] = baseSpot + perp * ((slot % 3 - 1) * 1.5f) + toCenter * ((slot / 3) * 1.4f);
+            var spot = baseSpot + perp * ((slot % 3 - 1) * 1.5f) + toCenter * ((slot / 3) * 1.4f);
+            if (spot.Length() > 18.5f) spot = Vector2.Normalize(spot) * 18.5f;
+            coords[slot] = spot;
         }
         return AiMove.Create(coords).NaturalOrder();
     }
@@ -305,7 +306,9 @@ public sealed class UmadP3FullAi : IScenarioAi<UmadP3FullState>
     private void TankOntoExdeath(PartyRole firstTank)
     {
         if (state.Objects.Exdeath is not { } exdeath) return;
-        if (world.Party.Get(firstTank) is { } tank && tank.IsAlive()) tank.Follow(exdeath);
+        if (world.Party.Get(firstTank) is not { } tank || !tank.IsAlive() || !world.Party.IsBotDriven(tank)) return;
+        (tank as ISimPartyMember)?.UseSprint(5.0f);
+        tank.MoveTo(new Vector3(exdeath.Position.X, 0f, exdeath.Position.Z), speed: AiManager.SprintSpeed);
     }
 
     private IAiMove SwapPostLcThunderTanks(PartyRole firstTank, PartyRole secondTank)
@@ -313,53 +316,109 @@ public sealed class UmadP3FullAi : IScenarioAi<UmadP3FullState>
         var a = world.Party.Get(firstTank);
         var b = world.Party.Get(secondTank);
         if (a is null || b is null) return AiMove.Create().NaturalOrder();
+        var exPos = state.Objects.Exdeath is { } ex ? Flat(ex.Position) : Flat(a.Position);
+        var toCenter = exPos.LengthSquared() > 1f ? Vector2.Normalize(-exPos) : new Vector2(0f, 1f);
+        var retreat = exPos + toCenter * 13.0f;
+        if (retreat.Length() > 18.5f) retreat = Vector2.Normalize(retreat) * 18.5f;
         var coords = new Vector2?[8];
-        coords[(int)secondTank] = Flat(a.Position);
-        coords[(int)firstTank] = Flat(b.Position);
+        coords[(int)secondTank] = exPos;
+        coords[(int)firstTank] = retreat;
         return AiMove.Create(coords).NaturalOrder();
     }
 
-    private void SchedulePostLcThunderClearance(float fromTime, float swapTime, float toTime, PartyRole firstTank, PartyRole secondTank)
+    private void SchedulePostLcThunderClearance(float fromTime, float swapStart, float swapLand, float toTime, PartyRole firstTank, PartyRole secondTank)
     {
-        for (var t = fromTime; t < swapTime; t += ThunderClearanceInterval)
+        for (var t = fromTime; t < swapStart; t += ThunderClearanceInterval)
             world.Events.Add(t, () => EnforceThunderClearanceOnce(firstTank, secondTank));
-        for (var t = swapTime; t <= toTime; t += ThunderClearanceInterval)
+        for (var t = swapLand; t <= toTime; t += ThunderClearanceInterval)
             world.Events.Add(t, () => EnforceThunderClearanceOnce(secondTank, null));
     }
 
     private void EnforceThunderClearanceOnce(PartyRole first, PartyRole? second)
     {
+        if (state.Objects.Exdeath is not { } exdeath || !exdeath.IsAlive()) return;
+        var bossPos = Flat(exdeath.Position);
+        var firstMember = world.Party.Get(first);
+        var firstAlive = firstMember is not null && firstMember.IsAlive();
+        var firstPos = firstAlive ? Flat(firstMember!.Position) : Vector2.Zero;
+        var firstAtBoss = firstAlive && (firstPos - bossPos).LengthSquared() <= 36f;
+
         if (second is { } secondRole
-            && world.Party.Get(first) is { } firstMember && firstMember.IsAlive()
-            && world.Party.Get(secondRole) is { } secondMember && secondMember.IsAlive())
+            && world.Party.Get(secondRole) is { } secondMember && secondMember.IsAlive()
+            && world.Party.IsBotDriven(secondMember))
         {
-            var firstPos = Flat(firstMember.Position);
             var secondPos = Flat(secondMember.Position);
-            if ((secondPos - firstPos).LengthSquared() < ThunderClearDistance * ThunderClearDistance)
+            var bossDistSq = (secondPos - bossPos).LengthSquared();
+            var firstDistSq = firstAtBoss ? (secondPos - firstPos).LengthSquared() : float.PositiveInfinity;
+            if (bossDistSq < ThunderClearDistance * ThunderClearDistance || firstDistSq < ThunderClearDistance * ThunderClearDistance)
             {
-                var away = firstPos.LengthSquared() > 1e-4f ? Vector2.Normalize(-firstPos) : new Vector2(0f, -1f);
-                var seat = firstPos + RotateVec(away, MathF.PI / 2f) * ThunderClearDistance;
-                if (seat.LengthSquared() > 361f)
-                    seat = Vector2.Normalize(seat) * 19f;
-                secondMember.MoveTo(new Vector3(seat.X, 0f, seat.Y));
+                var toCenter = bossPos.LengthSquared() > 1f ? Vector2.Normalize(-bossPos) : new Vector2(0f, 1f);
+                var anchor = firstAtBoss && Vector2.Dot(firstPos - bossPos, toCenter) > 0f ? firstPos : bossPos;
+                var seat = anchor + toCenter * 10.5f;
+                if (seat.LengthSquared() > 18.5f * 18.5f)
+                    seat = Vector2.Normalize(seat) * 18.5f;
+                (secondMember as ISimPartyMember)?.UseSprint(2.0f);
+                secondMember.MoveTo(new Vector3(seat.X, 0f, seat.Y), speed: AiManager.SprintSpeed);
             }
         }
 
-        if (state.Objects.Exdeath is not { } exdeath || !exdeath.IsAlive()) return;
-        var bossPos = Flat(exdeath.Position);
         for (var i = 0; i < 8; i++)
         {
             var role = (PartyRole)i;
             if (role == first || (second is { } sec && role == sec)) continue;
-            if (world.Party.Get(i) is not { } member || !member.IsAlive()) continue;
-            var offset = Flat(member.Position) - bossPos;
-            if (offset.LengthSquared() >= ThunderClearDistance * ThunderClearDistance) continue;
-            var dir = offset.LengthSquared() > 1e-4f ? Vector2.Normalize(offset) : new Vector2(1f, 0f);
-            var target = bossPos + dir * ThunderClearDistance;
-            if (target.LengthSquared() > 361f)
-                target = Vector2.Normalize(target) * 19f;
-            member.MoveTo(new Vector3(target.X, 0f, target.Y));
+            if (world.Party.Get(i) is not { } member || !member.IsAlive() || !world.Party.IsBotDriven(member)) continue;
+            var memberPos = Flat(member.Position);
+            var bossDistSq = (memberPos - bossPos).LengthSquared();
+            var firstDistSq = firstAtBoss ? (memberPos - firstPos).LengthSquared() : float.PositiveInfinity;
+            if (bossDistSq >= ThunderClearDistance * ThunderClearDistance && firstDistSq >= ThunderClearDistance * ThunderClearDistance) continue;
+            var primary = firstDistSq < bossDistSq ? firstPos : bossPos;
+            var secondary = firstDistSq < bossDistSq ? bossPos : (firstAtBoss ? firstPos : bossPos);
+            var target = PickThunderSafeSpot(primary, secondary, memberPos, 11.5f);
+            (member as ISimPartyMember)?.UseSprint(2.0f);
+            member.MoveTo(new Vector3(target.X, 0f, target.Y), speed: AiManager.SprintSpeed);
         }
+    }
+
+    private static Vector2 PickThunderSafeSpot(Vector2 primary, Vector2 secondary, Vector2 current, float minDist)
+    {
+        var maxRadius = 18.5f;
+        var maxRadiusSq = maxRadius * maxRadius;
+        var minClearSq = ThunderClearDistance * ThunderClearDistance;
+        var offset = current - primary;
+        var baseDir = offset.LengthSquared() > 1e-4f
+            ? Vector2.Normalize(offset)
+            : (primary.LengthSquared() > 1f ? Vector2.Normalize(-primary) : new Vector2(0f, 1f));
+
+        bool IsValid(Vector2 p) =>
+            p.LengthSquared() <= maxRadiusSq
+            && Vector2.DistanceSquared(p, primary) >= minClearSq
+            && Vector2.DistanceSquared(p, secondary) >= minClearSq;
+
+        var direct = primary + baseDir * minDist;
+        if (IsValid(direct))
+            return direct;
+
+        for (var step = 1; step <= 5; step++)
+        {
+            var angle = step * (MathF.PI / 6f);
+            var candL = primary + RotateVec(baseDir, angle) * minDist;
+            var candR = primary + RotateVec(baseDir, -angle) * minDist;
+            var okL = IsValid(candL);
+            var okR = IsValid(candR);
+            if (okL && okR)
+                return Vector2.DistanceSquared(candL, current) <= Vector2.DistanceSquared(candR, current) ? candL : candR;
+            if (okL) return candL;
+            if (okR) return candR;
+        }
+
+        var toCenter = primary.LengthSquared() > 1f ? Vector2.Normalize(-primary) : new Vector2(0f, 1f);
+        var inward = primary + toCenter * minDist;
+        if (Vector2.DistanceSquared(inward, secondary) < minClearSq)
+        {
+            var secToCenter = secondary.LengthSquared() > 1f ? Vector2.Normalize(-secondary) : toCenter;
+            inward = secondary + secToCenter * minDist;
+        }
+        return inward.LengthSquared() <= maxRadiusSq ? inward : Vector2.Normalize(inward) * maxRadius;
     }
 
     private static Vector2 RotateVec(Vector2 v, float radians)

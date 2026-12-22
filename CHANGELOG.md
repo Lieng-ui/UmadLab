@@ -5,6 +5,16 @@
 
 ---
 
+## 0.3.3.4 — 2026-12-22
+
+<!-- 待补充：本版更新说明由维护者手写。
+内部提交摘要（仅供参考，确认对外措辞后删除本注释）：
+1. 串联器（UmadEncounterChain / SimCharacter / SimStatus）：P2→P3 跳过动画补偿除快进冷却组外，同步快进玩家 Buff 剩余时间（AdvanceStatuses）与连击计时（Combo.Timer）。
+2. P5 串联存档（EncounterCheckpoint / UmadEncounterChain）：进入 P5 时存档按开打前等待时间预推冷却与 Buff（AdvanceBy + SkipPostCountdownRestore），并在开打前二次捕获最新状态。
+3. P3 Full AI 与黑洞 AI（UmadP3FullAi / UmadP3FullBlackHoleAi）：走位逻辑优化调整。 -->
+
+- 待补充
+
 ## 0.3.3.3 — 2026-12-19
 
 - 重构连击逻辑，增加全局预输入策略

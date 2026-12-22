@@ -355,6 +355,26 @@ public abstract class SimCharacter : ISimObject, IPositioned
         ActLogBridge.EmitStatusRemove(statusId, (uint)sourceObject.ObjectId, EntityId);
     }
 
+    public int AdvanceStatuses(float seconds)
+    {
+        if (seconds <= 0f) return 0;
+        var changed = 0;
+        for (var i = statusList.Count - 1; i >= 0; i--)
+        {
+            var status = statusList[i];
+            if (!status.IsActive) continue;
+            if (!status.AdvanceTime(seconds)) continue;
+            changed++;
+            if (!status.IsActive)
+            {
+                ActLogBridge.EmitStatusRemove(status.StatusId, (uint)status.SourceObject.ObjectId, EntityId);
+                statusList.RemoveAt(i);
+            }
+        }
+        if (changed > 0) FlushStatusList();
+        return changed;
+    }
+
     public SimStatus? FindStatus(ushort statusId, GameObjectId sourceObject = default)
     {
         foreach (var status in statusList)

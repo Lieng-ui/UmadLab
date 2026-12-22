@@ -20,13 +20,14 @@ public sealed record EncounterCheckpoint(
     uint ClassJobId,
     ActorGaugePacket? GaugePacket,
     StatusSlot[] Statuses,
-    RecastDetail[] Recasts)
+    RecastDetail[] Recasts,
+    bool SkipPostCountdownRestore = false)
 {
     public const int RecastGroupCount = 80;
 
     public int ActiveCooldownCount => Recasts.Count(r => r.IsActive);
 
-    public static unsafe EncounterCheckpoint CaptureCurrent(int stageIndex, string stageName, SimPlayer? player = null)
+    public static unsafe EncounterCheckpoint CaptureCurrent(int stageIndex, string stageName, SimPlayer? player = null, bool skipPostCountdownRestore = false)
     {
         var gauge = JobGaugeEdit.Capture();
         var jobId = Plugin.ObjectTable.LocalPlayer?.ClassJob.RowId ?? 0u;
@@ -52,7 +53,49 @@ public sealed record EncounterCheckpoint(
         DiagnosticLog.Info(
             $"[Checkpoint] 已自动存档 P{stageIndex + 1} ({stageName}): job={jobId}, buffs={statuses.Length}, activeCDs={recasts.Count(r => r.IsActive)}, gauge={(gauge.HasValue ? "ok" : "none")}");
 
-        return new EncounterCheckpoint(stageIndex, stageName, DateTime.Now, jobId, gauge, statuses, recasts);
+        return new EncounterCheckpoint(stageIndex, stageName, DateTime.Now, jobId, gauge, statuses, recasts, skipPostCountdownRestore);
+    }
+
+    public EncounterCheckpoint AdvanceBy(float seconds, bool skipPostCountdownRestore)
+    {
+        if (seconds <= 0f)
+            return this with { SkipPostCountdownRestore = skipPostCountdownRestore };
+
+        var recasts = new RecastDetail[Recasts.Length];
+        Array.Copy(Recasts, recasts, Recasts.Length);
+        for (var i = 0; i < recasts.Length; i++)
+        {
+            if (!recasts[i].IsActive) continue;
+            var nextElapsed = recasts[i].Elapsed + seconds;
+            if (nextElapsed >= recasts[i].Total)
+            {
+                recasts[i].IsActive = false;
+                recasts[i].ActionId = 0u;
+                recasts[i].Elapsed = 0f;
+                recasts[i].Total = 0f;
+            }
+            else
+            {
+                recasts[i].Elapsed = nextElapsed;
+            }
+        }
+
+        var advancedStatuses = new List<StatusSlot>(Statuses.Length);
+        foreach (var s in Statuses)
+        {
+            if (s.StatusId == 0) continue;
+            if (s.RemainingTime <= 0f)
+                advancedStatuses.Add(s);
+            else if (s.RemainingTime > seconds + 0.05f)
+                advancedStatuses.Add(s with { RemainingTime = s.RemainingTime - seconds });
+        }
+
+        return this with
+        {
+            Statuses = advancedStatuses.ToArray(),
+            Recasts = recasts,
+            SkipPostCountdownRestore = skipPostCountdownRestore,
+        };
     }
 
     public unsafe bool TryRestore(SimPlayer? player)
